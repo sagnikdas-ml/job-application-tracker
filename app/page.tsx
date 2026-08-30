@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 
-type View = "overview" | "applications" | "map" | "companies" | "followups";
+type View = "overview" | "applications" | "map" | "companies" | "followups" | "manage";
 type AuthState = "checking" | "locked" | "unlocked";
 
 type FollowUp = {
@@ -58,6 +58,7 @@ const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "map", label: "Germany map", icon: "⌖" },
   { id: "companies", label: "Companies", icon: "◫" },
   { id: "followups", label: "Follow-ups", icon: "↗" },
+  { id: "manage", label: "Manage records", icon: "✎" },
 ];
 
 const DEMO_APPLICATIONS: Application[] = [
@@ -194,7 +195,8 @@ function Brand() {
   return <a className="brand" href="#top" aria-label="Sagnik's Job Hunt home"><span className="brand-mark">S</span><span>Sagnik’s Job Hunt</span></a>;
 }
 
-function ApplicationModal({ onClose, onSave, busy }: { onClose: () => void; onSave: (application: Partial<Application>) => Promise<void>; busy: boolean }) {
+function ApplicationModal({ application, onClose, onSave, busy }: { application?: Application | null; onClose: () => void; onSave: (application: Partial<Application>) => Promise<void>; busy: boolean }) {
+  const editing = Boolean(application);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -204,23 +206,23 @@ function ApplicationModal({ onClose, onSave, busy }: { onClose: () => void; onSa
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="modal application-modal" role="dialog" aria-modal="true" aria-labelledby="new-application-title">
-        <div className="modal-head"><div><p className="eyebrow">A fresh possibility</p><h2 id="new-application-title">Add an application</h2></div><button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button></div>
+        <div className="modal-head"><div><p className="eyebrow">{editing ? "Record maintenance" : "A fresh possibility"}</p><h2 id="new-application-title">{editing ? "Edit application" : "Add an application"}</h2>{editing && <p>{application!.company} · applied {formatDate(application!.appliedAt)}</p>}</div><button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button></div>
         <form onSubmit={submit}>
           <div className="form-grid">
-            <label><span>Company name *</span><input name="company" placeholder="e.g. Siemens" required autoFocus /></label>
-            <label><span>Position name *</span><input name="position" placeholder="e.g. AI Engineer" required /></label>
-            <label><span>City *</span><input name="city" placeholder="e.g. Nuremberg" required /></label>
-            <label><span>Work mode</span><select name="workMode" defaultValue="Hybrid"><option>Hybrid</option><option>On-site</option><option>Remote</option></select></label>
-            <label><span>Status</span><select name="status" defaultValue="Applied">{STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>
-            <label><span>Application source</span><select name="source" defaultValue="LinkedIn"><option>LinkedIn</option><option>Company website</option><option>Referral</option><option>Job board</option><option>Recruiter</option><option>Other</option></select></label>
-            <label className="wide"><span>Job posting URL</span><input name="jobUrl" type="url" placeholder="https://…" /></label>
-            <label><span>Salary range</span><input name="salaryRange" placeholder="e.g. €65k–€78k" /></label>
-            <label><span>Contact name</span><input name="contactName" placeholder="Recruiter or hiring manager" /></label>
-            <label className="wide"><span>Contact email</span><input name="contactEmail" type="email" placeholder="name@company.com" /></label>
-            <label className="wide"><span>Notes</span><textarea name="notes" rows={3} placeholder="Why this role, referral context, preparation notes…" /></label>
+            <label><span>Company name *</span><input name="company" defaultValue={application?.company || ""} placeholder="e.g. Siemens" required autoFocus /></label>
+            <label><span>Position name *</span><input name="position" defaultValue={application?.position || ""} placeholder="e.g. AI Engineer" required /></label>
+            <label><span>City *</span><input name="city" defaultValue={application?.city || ""} placeholder="e.g. Nuremberg" required /></label>
+            <label><span>Work mode</span><select name="workMode" defaultValue={application?.workMode || "Hybrid"}><option>Hybrid</option><option>On-site</option><option>Remote</option></select></label>
+            <label><span>Status</span><select name="status" defaultValue={application?.status || "Applied"}>{STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>
+            <label><span>Application source</span><select name="source" defaultValue={application?.source || "LinkedIn"}>{application?.source && !["LinkedIn", "Company website", "Referral", "Job board", "Recruiter", "Other"].includes(application.source) && <option>{application.source}</option>}<option>LinkedIn</option><option>Company website</option><option>Referral</option><option>Job board</option><option>Recruiter</option><option>Other</option></select></label>
+            <label className="wide"><span>Job posting URL</span><input name="jobUrl" type="url" defaultValue={application?.jobUrl || ""} placeholder="https://…" /></label>
+            <label><span>Salary range</span><input name="salaryRange" defaultValue={application?.salaryRange || ""} placeholder="e.g. €65k–€78k" /></label>
+            <label><span>Contact name</span><input name="contactName" defaultValue={application?.contactName || ""} placeholder="Recruiter or hiring manager" /></label>
+            <label className="wide"><span>Contact email</span><input name="contactEmail" type="email" defaultValue={application?.contactEmail || ""} placeholder="name@company.com" /></label>
+            <label className="wide"><span>Notes</span><textarea name="notes" rows={3} defaultValue={application?.notes || ""} placeholder="Why this role, referral context, preparation notes…" /></label>
           </div>
-          <div className="auto-date"><span>✦</span><div><strong>Application date is automatic</strong><small>{formatDate(new Date().toISOString())} · you can trace it back any time</small></div></div>
-          <div className="modal-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save application"} <span>→</span></button></div>
+          <div className="auto-date"><span>✦</span><div><strong>{editing ? "Original application date is preserved" : "Application date is automatic"}</strong><small>{editing ? `${formatDate(application!.appliedAt)} · edits will not change the original date` : `${formatDate(new Date().toISOString())} · you can trace it back any time`}</small></div></div>
+          <div className="modal-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Save application"} <span>→</span></button></div>
         </form>
       </section>
     </div>
@@ -362,6 +364,39 @@ function FollowUpsView({ applications, onFollowUp, onEnableAlerts }: { applicati
   </>;
 }
 
+function ManageRecordsView({ applications, onEdit, onDelete }: { applications: Application[]; onEdit: (application: Application) => void; onDelete: (application: Application) => void }) {
+  const [manageQuery, setManageQuery] = useState("");
+  const records = applications.filter((application) => `${application.company} ${application.position} ${application.city} ${application.status}`.toLowerCase().includes(manageQuery.toLowerCase()));
+
+  return <>
+    <section className="page-intro"><div><p className="eyebrow">Record maintenance</p><h1>Change it. Clean it up.</h1><p>Edit every stored detail or remove a record from the portal. Deleted records are archived in Google Sheets so an accidental click remains recoverable.</p></div></section>
+    <section className="panel manage-panel">
+      <div className="manage-toolbar"><label className="search-field"><span>⌕</span><input value={manageQuery} onChange={(event) => setManageQuery(event.target.value)} placeholder="Find a record to manage…" /></label><span>{records.length} {records.length === 1 ? "record" : "records"}</span></div>
+      <div className="record-list">{records.map((application) => <article className="record-row" key={application.id}>
+        <div className="record-identity"><span className="company-avatar large">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.position}</span></div></div>
+        <div className="record-detail"><small>Location</small><strong>{application.city}</strong><span>{application.workMode || "—"}</span></div>
+        <div className="record-detail"><small>Applied</small><strong>{formatDate(application.appliedAt)}</strong><span>Updated {formatDate(application.updatedAt)}</span></div>
+        <div className="record-detail"><small>Status</small><strong>{application.status}</strong><span>{application.followUps.length} follow-up{application.followUps.length === 1 ? "" : "s"}</span></div>
+        <div className="record-actions"><button className="edit-record" onClick={() => onEdit(application)}>✎ <span>Edit</span></button><button className="delete-record" onClick={() => onDelete(application)}>⌫ <span>Delete</span></button></div>
+      </article>)}</div>
+      {!records.length && <div className="empty-state"><span>⌕</span><h3>No matching records</h3><p>Try a company, position, city, or status.</p></div>}
+    </section>
+  </>;
+}
+
+function DeleteRecordModal({ application, onClose, onDelete, busy }: { application: Application; onClose: () => void; onDelete: () => Promise<void>; busy: boolean }) {
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <section className="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-record-title" aria-describedby="delete-record-description">
+      <div className="delete-symbol">⌫</div>
+      <p className="eyebrow">Remove from portal</p>
+      <h2 id="delete-record-title">Delete {application.company}?</h2>
+      <p id="delete-record-description">The {application.position} application will disappear from every portal view. Its Sheet row will be marked archived for recovery.</p>
+      <div className="delete-summary"><span className="company-avatar large">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.city} · applied {formatDate(application.appliedAt)}</span></div></div>
+      <div className="modal-actions"><button className="button ghost" type="button" onClick={onClose}>Keep record</button><button className="button danger" type="button" onClick={onDelete} disabled={busy}>{busy ? "Deleting…" : "Delete record"}</button></div>
+    </section>
+  </div>;
+}
+
 function Portal({ onLogout }: { onLogout: () => void }) {
   const [view, setView] = useState<View>("overview");
   const [applications, setApplications] = useState<Application[]>([]);
@@ -370,6 +405,8 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [applicationModal, setApplicationModal] = useState(false);
+  const [editingApplication, setEditingApplication] = useState<Application | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Application | null>(null);
   const [followUpTarget, setFollowUpTarget] = useState<Application | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
@@ -412,10 +449,34 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     }
   }, [loading, overdue.length]);
 
+  function openCreateApplication() {
+    setEditingApplication(null);
+    setApplicationModal(true);
+  }
+
+  function openEditApplication(application: Application) {
+    setEditingApplication(application);
+    setApplicationModal(true);
+  }
+
+  function closeApplicationModal() {
+    setApplicationModal(false);
+    setEditingApplication(null);
+  }
+
   async function saveApplication(payload: Partial<Application>) {
     setBusy(true);
     try {
-      if (demoMode) {
+      if (editingApplication && demoMode) {
+        const updated: Application = { ...editingApplication, ...payload, id: editingApplication.id, appliedAt: editingApplication.appliedAt, followUps: editingApplication.followUps, updatedAt: new Date().toISOString() } as Application;
+        setApplications((current) => current.map((application) => application.id === editingApplication.id ? updated : application));
+      } else if (editingApplication) {
+        const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", id: editingApplication.id, changes: payload }) });
+        const data = await response.json() as ApiResponse;
+        if (!response.ok) throw new Error(data.error || "Could not update record");
+        if (!data.application) throw new Error("Storage returned no application");
+        setApplications((current) => current.map((application) => application.id === editingApplication.id ? data.application! : application));
+      } else if (demoMode) {
         const now = new Date().toISOString();
         const application: Application = { id: `demo-${Date.now()}`, company: String(payload.company || ""), position: String(payload.position || ""), city: String(payload.city || ""), workMode: String(payload.workMode || ""), jobUrl: String(payload.jobUrl || ""), source: String(payload.source || ""), salaryRange: String(payload.salaryRange || ""), contactName: String(payload.contactName || ""), contactEmail: String(payload.contactEmail || ""), status: String(payload.status || "Applied"), appliedAt: now, lastFollowUpAt: "", nextActionAt: "", notes: String(payload.notes || ""), updatedAt: now, followUps: [] };
         setApplications((current) => [application, ...current]);
@@ -426,8 +487,9 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         if (!data.application) throw new Error("Storage returned no application");
         setApplications((current) => [data.application!, ...current]);
       }
-      setApplicationModal(false);
-      showToast(demoMode ? "Added to this preview · connect Sheets for durable saving" : "Application saved to Google Sheets");
+      const wasEditing = Boolean(editingApplication);
+      closeApplicationModal();
+      showToast(wasEditing ? (demoMode ? "Record updated in this preview" : "Record updated in Google Sheets") : (demoMode ? "Added to this preview · connect Sheets for durable saving" : "Application saved to Google Sheets"));
     } catch (error) { showToast(error instanceof Error ? error.message : "Could not save the application"); }
     finally { setBusy(false); }
   }
@@ -466,6 +528,23 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     finally { setBusy(false); }
   }
 
+  async function deleteApplication() {
+    if (!deleteTarget) return;
+    setBusy(true);
+    const target = deleteTarget;
+    try {
+      if (!demoMode) {
+        const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "archive", id: target.id }) });
+        const data = await response.json() as ApiResponse;
+        if (!response.ok) throw new Error(data.error || "Could not delete record");
+      }
+      setApplications((current) => current.filter((application) => application.id !== target.id));
+      setDeleteTarget(null);
+      showToast(demoMode ? "Record removed from this preview" : "Record deleted from portal · archived in Google Sheets");
+    } catch (error) { showToast(error instanceof Error ? error.message : "Could not delete record"); }
+    finally { setBusy(false); }
+  }
+
   async function enableAlerts() {
     if (!("Notification" in window)) { showToast("Browser alerts are not supported here"); return; }
     const permission = await Notification.requestPermission();
@@ -480,20 +559,22 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   return <div className="portal" id="top">
     <aside className="sidebar"><Brand /><div className="sidebar-copy"><p className="eyebrow">Job command centre</p><h2>Make the next move count.</h2></div><nav aria-label="Portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label}{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="sheet-status"><i className={demoMode ? "demo" : "live"} /><div><strong>{demoMode ? "Preview data" : "Google Sheets live"}</strong><span>{demoMode ? "Connect the script to sync" : "Changes save automatically"}</span></div></div><button className="logout-button" onClick={logout}>↙ Lock portal</button></div></aside>
     <main className="main-content">
-      <header className="mobile-header"><Brand /><button onClick={() => setApplicationModal(true)}>＋</button></header>
+      <header className="mobile-header"><Brand /><button onClick={openCreateApplication}>＋</button></header>
       <div className="content-wrap">
         {loading ? <section className="loading-page"><span>✦</span><p>Pulling the pipeline together…</p></section> : <>
-          {view === "overview" && <Overview applications={filtered} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onAdd={() => setApplicationModal(true)} onViewFollowups={() => setView("followups")} />}
-          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={() => setApplicationModal(true)}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option>{STATUSES.map((status) => <option key={status}>{status}</option>)}</select><span>{filtered.length} results</span></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} /></section></>}
+          {view === "overview" && <Overview applications={filtered} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} />}
+          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option>{STATUSES.map((status) => <option key={status}>{status}</option>)}</select><span>{filtered.length} results</span></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} /></section></>}
           {view === "map" && <MapView applications={applications} />}
           {view === "companies" && <CompaniesView applications={applications} />}
           {view === "followups" && <FollowUpsView applications={applications} onFollowUp={setFollowUpTarget} onEnableAlerts={enableAlerts} />}
+          {view === "manage" && <ManageRecordsView applications={applications} onEdit={openEditApplication} onDelete={setDeleteTarget} />}
         </>}
       </div>
     </main>
     <nav className="mobile-nav" aria-label="Mobile portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span><small>{item.label.split(" ")[0]}</small>{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav>
-    {applicationModal && <ApplicationModal onClose={() => setApplicationModal(false)} onSave={saveApplication} busy={busy} />}
+    {applicationModal && <ApplicationModal application={editingApplication} onClose={closeApplicationModal} onSave={saveApplication} busy={busy} />}
     {followUpTarget && <FollowUpModal application={followUpTarget} onClose={() => setFollowUpTarget(null)} onSave={saveFollowUp} busy={busy} />}
+    {deleteTarget && <DeleteRecordModal application={deleteTarget} onClose={() => setDeleteTarget(null)} onDelete={deleteApplication} busy={busy} />}
     {toast && <div className="toast" role="status"><span>✦</span>{toast}</div>}
   </div>;
 }

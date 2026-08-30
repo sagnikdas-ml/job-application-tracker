@@ -20,6 +20,10 @@ const display = Playfair_Display({
 export const metadata: Metadata = {
   title: "Sagnik’s Job Hunt — Private Application Tracker",
   description: "A private job application, follow-up, company, and location tracker for opportunities across Germany.",
+  icons: {
+    icon: "/favicon.svg",
+    shortcut: "/favicon.svg",
+  },
 };
 
 export default function RootLayout({
