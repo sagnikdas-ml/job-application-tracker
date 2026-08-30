@@ -22,19 +22,13 @@ npm run dev
 
 The fixed fallback portal password is stored in the Worker-only auth module as requested. The portal uses an HTTP-only 12-hour session cookie; the password is not included in the browser JavaScript bundle.
 
-Without `APPS_SCRIPT_URL`, the portal opens with clearly labelled preview data. Add/update/status/follow-up interactions still work for the current preview session, but durable storage starts once Apps Script is connected.
+The Apps Script deployment URL and its API token are stored only in the Worker-side route. They are never sent to the browser or placed in a public URL.
 
 ## Connect Google Sheets
 
-Follow [google-apps-script/README.md](google-apps-script/README.md). Add these Worker environment values after deploying the Apps Script Web App:
+Follow [google-apps-script/README.md](google-apps-script/README.md). The current Apps Script deployment is already connected in the private Worker source, so Cloudflare runtime or build variables are not required.
 
-```dotenv
-APPS_SCRIPT_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
-APPS_SCRIPT_TOKEN=***REMOVED***
-PORTAL_PASSWORD=***REMOVED***
-```
-
-The browser calls same-origin `/api/jobs`. The Worker checks the password session, then calls Apps Script with its private URL/token. This avoids browser CORS problems and does not expose the Sheets endpoint in the client bundle.
+The browser calls same-origin `/api/jobs`. The Worker checks the password session, then calls Apps Script with its server-only URL/token. This avoids browser CORS problems and does not expose the Sheets endpoint in the client bundle.
 
 ## Production
 
@@ -42,4 +36,4 @@ The browser calls same-origin `/api/jobs`. The Worker checks the password sessio
 npm run build
 ```
 
-The Vinext/Vite output is Cloudflare Worker-compatible ESM. Configure the three environment values above in the hosting environment before publishing for live Sheet storage.
+The Vinext/Vite output is Cloudflare Worker-compatible ESM. No Cloudflare variables are required for the current fixed-password setup.
