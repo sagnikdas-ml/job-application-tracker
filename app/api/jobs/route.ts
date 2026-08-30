@@ -2,7 +2,7 @@ import { isAuthorized } from "../../../lib/auth";
 
 export const dynamic = "force-dynamic";
 
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyRb1GN7Bf9EayJ_dyHtySUlg3G6nJTxFVmnXDaNYK2bw_jJ8faYMrhXDc0FlOyQU7YVQ/exec";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHpFp28rOzpnAzj1ekaFcXlnK3ueNXnz9mTQZ-sj4OJvIpRQcZ_1N_fVijKSSJOKC8qA/exec";
 const APPS_SCRIPT_TOKEN = "***REMOVED***";
 
 async function callAppsScript(payload: Record<string, unknown>) {
