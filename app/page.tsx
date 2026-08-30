@@ -52,6 +52,23 @@ const STATUSES = [
   "Withdrawn",
 ];
 
+const APPLICATION_SOURCES = [
+  "LinkedIn",
+  "GermanTechJobs",
+  "Arbeitnow",
+  "EnglishJobs.de",
+  "Berlin Startup Jobs",
+  "StepStone Germany",
+  "Indeed Germany",
+  "XING Jobs",
+  "Bundesagentur für Arbeit",
+  "Make it in Germany",
+  "Company website",
+  "Referral",
+  "Recruiter",
+  "Other",
+];
+
 const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "⌁" },
   { id: "applications", label: "Applications", icon: "▤" },
@@ -127,6 +144,14 @@ function formatDate(value: string, fallback = "—") {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return fallback;
   return new Intl.DateTimeFormat("en-DE", { day: "2-digit", month: "short", year: "numeric" }).format(date);
+}
+
+function dateInputValue(value: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
 }
 
 function statusKey(status: string) {
@@ -214,14 +239,15 @@ function ApplicationModal({ application, onClose, onSave, busy }: { application?
             <label><span>City *</span><input name="city" defaultValue={application?.city || ""} placeholder="e.g. Nuremberg" required /></label>
             <label><span>Work mode</span><select name="workMode" defaultValue={application?.workMode || "Hybrid"}><option>Hybrid</option><option>On-site</option><option>Remote</option></select></label>
             <label><span>Status</span><select name="status" defaultValue={application?.status || "Applied"}>{STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>
-            <label><span>Application source</span><select name="source" defaultValue={application?.source || "LinkedIn"}>{application?.source && !["LinkedIn", "Company website", "Referral", "Job board", "Recruiter", "Other"].includes(application.source) && <option>{application.source}</option>}<option>LinkedIn</option><option>Company website</option><option>Referral</option><option>Job board</option><option>Recruiter</option><option>Other</option></select></label>
+            <label><span>Application source</span><select name="source" defaultValue={application?.source || "LinkedIn"}>{application?.source && !APPLICATION_SOURCES.includes(application.source) && <option>{application.source}</option>}{APPLICATION_SOURCES.map((source) => <option key={source}>{source}</option>)}</select></label>
+            {editing && <label><span>Application date *</span><input name="appliedAt" type="date" defaultValue={dateInputValue(application!.appliedAt)} required /></label>}
             <label className="wide"><span>Job posting URL</span><input name="jobUrl" type="url" defaultValue={application?.jobUrl || ""} placeholder="https://…" /></label>
             <label><span>Salary range</span><input name="salaryRange" defaultValue={application?.salaryRange || ""} placeholder="e.g. €65k–€78k" /></label>
             <label><span>Contact name</span><input name="contactName" defaultValue={application?.contactName || ""} placeholder="Recruiter or hiring manager" /></label>
             <label className="wide"><span>Contact email</span><input name="contactEmail" type="email" defaultValue={application?.contactEmail || ""} placeholder="name@company.com" /></label>
             <label className="wide"><span>Notes</span><textarea name="notes" rows={3} defaultValue={application?.notes || ""} placeholder="Why this role, referral context, preparation notes…" /></label>
           </div>
-          <div className="auto-date"><span>✦</span><div><strong>{editing ? "Original application date is preserved" : "Application date is automatic"}</strong><small>{editing ? `${formatDate(application!.appliedAt)} · edits will not change the original date` : `${formatDate(new Date().toISOString())} · you can trace it back any time`}</small></div></div>
+          <div className="auto-date"><span>✦</span><div><strong>{editing ? "Application date can be corrected" : "Application date is automatic"}</strong><small>{editing ? `Currently ${formatDate(application!.appliedAt)} · change the date field above if needed` : `${formatDate(new Date().toISOString())} · you can trace it back any time`}</small></div></div>
           <div className="modal-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Save application"} <span>→</span></button></div>
         </form>
       </section>
@@ -303,7 +329,7 @@ function Overview({ applications, overdue, onStatus, onFollowUp, onAdd, onViewFo
 function MapView({ applications }: { applications: Application[] }) {
   const locations = useMemo(() => {
     const grouped = new Map<string, { city: string; count: number; coords?: { lon: number; lat: number } }>();
-    applications.forEach((application) => {
+    applications.filter((application) => application.status !== "Rejected").forEach((application) => {
       const key = application.city.trim().toLowerCase();
       const current = grouped.get(key);
       grouped.set(key, { city: application.city, count: (current?.count || 0) + 1, coords: CITY_COORDS[key] });
@@ -313,7 +339,7 @@ function MapView({ applications }: { applications: Application[] }) {
   const mapped = locations.filter((location) => location.coords);
   const max = Math.max(...locations.map((location) => location.count), 1);
   return <>
-    <section className="page-intro"><div><p className="eyebrow">Application geography</p><h1>Where opportunity lives.</h1><p>Every pin is a city you reached. Larger circles mean more applications.</p></div></section>
+    <section className="page-intro"><div><p className="eyebrow">Application geography</p><h1>Where opportunity lives.</h1><p>Every pin shows the number of non-rejected applications in that city.</p></div></section>
     <section className="map-layout">
       <article className="panel map-panel">
         <div className="map-stage">
@@ -467,11 +493,15 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   async function saveApplication(payload: Partial<Application>) {
     setBusy(true);
     try {
+      const changes = { ...payload };
+      if (typeof changes.appliedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(changes.appliedAt)) {
+        changes.appliedAt = new Date(`${changes.appliedAt}T12:00:00`).toISOString();
+      }
       if (editingApplication && demoMode) {
-        const updated: Application = { ...editingApplication, ...payload, id: editingApplication.id, appliedAt: editingApplication.appliedAt, followUps: editingApplication.followUps, updatedAt: new Date().toISOString() } as Application;
+        const updated: Application = { ...editingApplication, ...changes, id: editingApplication.id, followUps: editingApplication.followUps, updatedAt: new Date().toISOString() } as Application;
         setApplications((current) => current.map((application) => application.id === editingApplication.id ? updated : application));
       } else if (editingApplication) {
-        const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", id: editingApplication.id, changes: payload }) });
+        const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", id: editingApplication.id, changes }) });
         const data = await response.json() as ApiResponse;
         if (!response.ok) throw new Error(data.error || "Could not update record");
         if (!data.application) throw new Error("Storage returned no application");
