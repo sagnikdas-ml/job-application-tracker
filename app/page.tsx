@@ -72,7 +72,7 @@ const APPLICATION_SOURCES = [
 const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "⌁" },
   { id: "applications", label: "Applications", icon: "▤" },
-  { id: "map", label: "Germany + neighbours", icon: "⌖" },
+  { id: "map", label: "Map", icon: "⌖" },
   { id: "companies", label: "Companies", icon: "◫" },
   { id: "followups", label: "Follow-ups", icon: "↗" },
   { id: "manage", label: "Manage records", icon: "✎" },
@@ -400,18 +400,22 @@ function Overview({ applications, overdue, onStatus, onFollowUp, onAdd, onViewFo
 
 function MapView({ applications }: { applications: Application[] }) {
   const locations = useMemo(() => {
-    const grouped = new Map<string, { city: string; count: number; coords?: { lon: number; lat: number } }>();
-    applications.filter((application) => application.status !== "Rejected").forEach((application) => {
+    const grouped = new Map<string, { city: string; active: number; total: number; coords?: { lon: number; lat: number } }>();
+    applications.forEach((application) => {
       const key = cityKey(application.city);
       const current = grouped.get(key);
-      grouped.set(key, { city: application.city, count: (current?.count || 0) + 1, coords: CITY_COORDS[key] });
+      grouped.set(key, {
+        city: current?.city || application.city,
+        active: (current?.active || 0) + (TERMINAL_STATUSES.has(application.status) ? 0 : 1),
+        total: (current?.total || 0) + 1,
+        coords: CITY_COORDS[key],
+      });
     });
-    return [...grouped.values()].sort((a, b) => b.count - a.count);
+    return [...grouped.values()].sort((a, b) => b.active - a.active || b.total - a.total);
   }, [applications]);
   const mapped = locations.filter((location) => location.coords && isRegionalCoordinate(location.coords));
-  const max = Math.max(...locations.map((location) => location.count), 1);
   return <>
-    <section className="page-intro"><div><p className="eyebrow">Application geography</p><h1>Germany, closer to home.</h1><p>Germany and its neighbouring countries, with every pin showing non-rejected applications in that city.</p></div></section>
+    <section className="page-intro map-intro"><div><h1>Map</h1><p>Hover over a city to see active and total applications.</p></div></section>
     <section className="map-layout">
       <article className="panel map-panel">
         <div className="map-stage regional-map-stage">
@@ -420,12 +424,12 @@ function MapView({ applications }: { applications: Application[] }) {
             const coords = location.coords!;
             const left = 8 + ((coords.lon - REGIONAL_BOUNDS.west) / (REGIONAL_BOUNDS.east - REGIONAL_BOUNDS.west)) * 84;
             const top = 8 + (1 - (coords.lat - REGIONAL_BOUNDS.south) / (REGIONAL_BOUNDS.north - REGIONAL_BOUNDS.south)) * 84;
-            return <button className="map-marker" style={{ left: `${left}%`, top: `${top}%`, width: `${34 + Math.min(location.count, 5) * 6}px`, height: `${34 + Math.min(location.count, 5) * 6}px` }} key={location.city} aria-label={`${location.city}: ${location.count} applications`}><b>{location.count}</b><span>{location.city}</span></button>;
+            const markerSize = 34 + Math.min(location.total, 5) * 6;
+            return <button className="map-marker" style={{ left: `${left}%`, top: `${top}%`, width: `${markerSize}px`, height: `${markerSize}px` }} key={location.city} aria-label={`${location.city}: ${location.active} active, ${location.total} total applications`}><b>{location.active}</b><span><strong>{location.city}</strong><small>{location.active} active / {location.total} total</small></span></button>;
           })}
         </div>
         <a className="map-credit" href="https://commons.wikimedia.org/wiki/File:Germany_map_with_bordering_Countries.png" target="_blank" rel="noreferrer">Germany and bordering countries · Wikimedia Commons</a>
       </article>
-      <aside className="panel location-list"><div className="panel-head"><div><p className="eyebrow">City breakdown</p><h2>{locations.length} places</h2></div></div>{locations.map((location, index) => <div className="location-row" key={location.city}><span className="rank">{String(index + 1).padStart(2, "0")}</span><div><strong>{location.city}</strong><span>{location.count} {location.count === 1 ? "application" : "applications"}</span></div><i><b style={{ width: `${(location.count / max) * 100}%` }} /></i></div>)}</aside>
     </section>
   </>;
 }
