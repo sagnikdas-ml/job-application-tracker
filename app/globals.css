@@ -128,6 +128,18 @@ button:disabled { cursor: wait; opacity: .65; }
 .stat-card > strong { margin-top: auto; font: 700 47px/.9 var(--font-display), Georgia, serif; letter-spacing: -.04em; }
 .stat-card > p { margin: 11px 0 0; color: var(--soft); font-size: 10px; }
 .stat-card > p span { color: var(--green); }
+.company-cloud-card { padding-bottom: 14px; }
+.stat-card > .mini-company-cloud { min-height: 95px; margin-top: 4px; display: block; position: relative; overflow: hidden; }
+.mini-company-cloud::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, white, transparent 12%, transparent 88%, white); }
+.mini-company-cloud span { position: absolute; z-index: 1; color: var(--indigo); font: 750 calc(10px + var(--cloud-weight) * 1.3px)/1 var(--font-display), Georgia, serif; letter-spacing: -.02em; white-space: nowrap; animation: cloud-roam 5s ease-in-out infinite alternate; animation-delay: calc(var(--cloud-index) * -.43s); }
+.mini-company-cloud span:nth-child(1) { left: 1%; top: 14%; }
+.mini-company-cloud span:nth-child(2) { right: 0; top: 4%; color: #087ba8; }
+.mini-company-cloud span:nth-child(3) { left: 26%; top: 43%; color: var(--green); }
+.mini-company-cloud span:nth-child(4) { right: 8%; top: 61%; }
+.mini-company-cloud span:nth-child(5) { left: 3%; top: 70%; color: #ad6500; }
+.mini-company-cloud span:nth-child(6) { left: 53%; top: 20%; color: #6b67a8; }
+.mini-company-cloud span:nth-child(7) { left: 39%; top: 79%; color: #116c91; }
+.mini-company-cloud p { margin: 35px 0 0; color: var(--soft); font-size: 10px; }
 .reminder-banner { margin-bottom: 18px; padding: 17px 19px; display: flex; align-items: center; gap: 14px; border: 1px solid #f2d18d; border-radius: 15px; background: #fffaf0; animation: fade-up .45s .14s ease both; }
 .reminder-bell { width: 39px; height: 39px; display: grid; place-items: center; flex: 0 0 auto; color: #9a5b00; border-radius: 12px; background: #ffe9b0; animation: wiggle 2.8s ease-in-out infinite; }
 .reminder-banner div { flex: 1; }
@@ -203,6 +215,24 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
 
 /* Companies */
 .companies-panel { padding: 25px; animation: fade-up .45s ease both; }
+.word-cloud-panel { min-height: 590px; display: flex; flex-direction: column; }
+.cloud-hint { color: var(--soft); font: 600 9px var(--font-mono), monospace; }
+.company-word-cloud { min-height: 390px; padding: 42px clamp(16px, 5vw, 70px); display: flex; align-content: center; align-items: center; justify-content: center; flex-wrap: wrap; gap: clamp(15px, 2.7vw, 35px); position: relative; border: 1px solid var(--line-soft); border-radius: 17px; background: radial-gradient(circle at 48% 45%, white 0, #f2faff 74%); overflow: hidden; }
+.company-word-cloud::before { content: ""; position: absolute; inset: 0; opacity: .45; background-image: radial-gradient(circle, var(--line) 1px, transparent 1px); background-size: 22px 22px; mask-image: radial-gradient(circle, black, transparent 78%); pointer-events: none; }
+.company-word-cloud button { padding: 4px 6px; position: relative; z-index: 1; color: var(--indigo); font-family: var(--font-display), Georgia, serif; font-weight: 750; letter-spacing: -.045em; line-height: .92; border: 0; border-radius: 12px; background: transparent; transition: color .2s, background .2s, transform .2s, text-shadow .2s; animation: word-float 3.8s ease-in-out infinite alternate; animation-delay: var(--word-delay); }
+.company-word-cloud button:nth-child(3n + 2) { color: #087ba8; }
+.company-word-cloud button:nth-child(3n) { color: var(--green); }
+.company-word-cloud button:hover, .company-word-cloud button.selected { z-index: 2; color: white; background: var(--indigo); text-shadow: none; transform: translateY(-3px) rotate(-1deg) scale(1.04); animation-play-state: paused; }
+.company-cloud-detail { margin-top: 16px; padding: 16px 56px 16px 17px; display: grid; grid-template-columns: minmax(170px, 1fr) auto minmax(180px, auto); align-items: center; gap: 24px; position: relative; border: 1px solid #ceceff; border-radius: 15px; background: var(--indigo-light); animation: fade-up .25s ease both; }
+.company-cloud-detail > div { display: flex; align-items: center; gap: 12px; }
+.company-cloud-detail > div > div { display: grid; gap: 3px; }
+.company-cloud-detail small, .company-cloud-detail dt { color: #6b67a8; font: 650 8px var(--font-mono), monospace; letter-spacing: .07em; text-transform: uppercase; }
+.company-cloud-detail strong { font: 700 20px var(--font-display), Georgia, serif; }
+.company-cloud-detail dl { margin: 0; display: flex; gap: 22px; }
+.company-cloud-detail dl > div { display: grid; gap: 2px; }
+.company-cloud-detail dd { margin: 0; font: 700 27px var(--font-display), Georgia, serif; }
+.company-cloud-detail p { margin: 0; max-width: 230px; color: #6b67a8; font-size: 9px; line-height: 1.5; }
+.company-cloud-detail > .icon-button { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); background: white; }
 .company-bars { display: grid; }
 .company-bars article { padding: 17px 8px; display: grid; grid-template-columns: 30px 43px minmax(0, 1fr) 40px; align-items: center; gap: 13px; border-top: 1px solid var(--line-soft); transition: background .18s, transform .18s; }
 .company-bars article:hover { background: #f9fdff; transform: translateX(3px); }
@@ -302,6 +332,8 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
 @keyframes bar-grow { from { width: 0; } }
 @keyframes spin-gentle { to { transform: rotate(360deg); } }
 @keyframes wiggle { 0%, 84%, 100% { transform: rotate(0); } 88% { transform: rotate(-12deg); } 92% { transform: rotate(10deg); } 96% { transform: rotate(-6deg); } }
+@keyframes cloud-roam { from { transform: translate(-3px, -2px) rotate(-1deg); } to { transform: translate(5px, 4px) rotate(1.5deg); } }
+@keyframes word-float { from { transform: translateY(-2px); } to { transform: translateY(3px); } }
 
 @media (max-width: 1180px) {
   .portal { grid-template-columns: 218px minmax(0, 1fr); }
@@ -347,6 +379,10 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
   .reminder-banner div { min-width: calc(100% - 60px); }
   .reminder-banner button { margin-left: 50px; }
   .table-panel, .companies-panel { padding: 16px; }
+  .word-cloud-panel { min-height: 510px; }
+  .company-word-cloud { min-height: 330px; padding: 28px 12px; gap: 13px 18px; }
+  .company-cloud-detail { grid-template-columns: 1fr auto; gap: 14px; }
+  .company-cloud-detail > p { grid-column: 1 / -1; }
   .panel-head h2 { font-size: 24px; }
   .text-button { display: none; }
   .filters { grid-template-columns: 1fr; }
@@ -382,6 +418,8 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
   .password-field button { width: 100%; }
   .stats-grid { grid-template-columns: 1fr; }
   .stat-card { min-height: 142px; }
+  .company-cloud-detail { grid-template-columns: 1fr; }
+  .company-cloud-detail dl { padding-right: 28px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
