@@ -126,6 +126,9 @@ button:disabled { cursor: wait; opacity: .65; }
 .stat-icon.amber { color: #ad6500; background: #ffeebd; }
 .stat-icon.green { color: var(--green); background: #dcf8ec; }
 .stat-card > strong { margin-top: auto; font: 700 47px/.9 var(--font-display), Georgia, serif; letter-spacing: -.04em; }
+.stat-card > .motion-count { display: flex; align-items: baseline; gap: 7px; }
+.motion-count i { color: var(--line); font: 500 29px/1 var(--font-display), Georgia, serif; }
+.motion-count small { color: var(--soft); font: 700 22px/1 var(--font-display), Georgia, serif; letter-spacing: -.025em; }
 .stat-card > p { margin: 11px 0 0; color: var(--soft); font-size: 10px; }
 .stat-card > p span { color: var(--green); }
 .company-cloud-card { padding-bottom: 14px; }
@@ -198,6 +201,8 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
 .map-stage { min-height: 565px; display: grid; place-items: center; position: relative; border-radius: 15px; background: radial-gradient(circle at 50% 43%, white 0, #effaff 68%); overflow: hidden; }
 .map-stage::before { content: ""; position: absolute; inset: 0; opacity: .45; background-image: linear-gradient(var(--line-soft) 1px, transparent 1px), linear-gradient(90deg, var(--line-soft) 1px, transparent 1px); background-size: 34px 34px; mask-image: radial-gradient(circle, black, transparent 76%); }
 .map-stage img { width: auto; height: min(520px, 70vw); max-width: 88%; position: relative; opacity: .38; filter: sepia(.2) hue-rotate(168deg) saturate(1.8); }
+.regional-map-stage { min-height: 0; aspect-ratio: 1.25; }
+.map-stage img.regional-map { width: 197%; height: auto; max-width: none; position: absolute; left: 50%; top: 50%; opacity: .3; filter: grayscale(.65) sepia(.15) hue-rotate(168deg) saturate(1.7); transform: translate(-39%, -52%); }
 .map-marker { position: absolute; z-index: 2; display: grid; place-items: center; color: white; border: 3px solid rgba(255,255,255,.9); border-radius: 50%; background: var(--indigo); box-shadow: 0 9px 25px rgba(79,70,229,.28), 0 0 0 5px rgba(79,70,229,.12); transform: translate(-50%, -50%); transition: transform .2s cubic-bezier(.2,.8,.2,1), background .2s; }
 .map-marker:hover { z-index: 4; background: #3029c9; transform: translate(-50%, -50%) scale(1.18) rotate(4deg); }
 .map-marker b { font-size: 12px; }
@@ -391,6 +396,7 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
   .followup-card { min-height: 275px; }
   .map-panel { padding: 12px; }
   .map-stage { min-height: 470px; }
+  .regional-map-stage { min-height: 0; }
   .map-stage img { height: 430px; max-width: 96%; }
   .location-list { display: block; }
   .company-bars article { grid-template-columns: 24px 38px minmax(0,1fr) 28px; gap: 9px; padding-inline: 2px; }
