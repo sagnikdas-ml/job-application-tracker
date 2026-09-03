@@ -72,7 +72,7 @@ const APPLICATION_SOURCES = [
 const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "⌁" },
   { id: "applications", label: "Applications", icon: "▤" },
-  { id: "map", label: "Europe map", icon: "⌖" },
+  { id: "map", label: "Germany + neighbours", icon: "⌖" },
   { id: "companies", label: "Companies", icon: "◫" },
   { id: "followups", label: "Follow-ups", icon: "↗" },
   { id: "manage", label: "Manage records", icon: "✎" },
@@ -141,6 +141,11 @@ const CITY_COORDS: Record<string, { lon: number; lat: number }> = {
 };
 
 const TERMINAL_STATUSES = new Set(["Selected", "Rejected", "Withdrawn"]);
+const REGIONAL_CITY_KEYS = new Set([
+  "berlin", "hamburg", "munich", "münchen", "nuremberg", "nürnberg", "frankfurt", "cologne", "köln", "stuttgart",
+  "düsseldorf", "dusseldorf", "leipzig", "dresden", "hannover", "bremen", "karlsruhe", "mannheim", "walldorf", "bonn", "dortmund",
+  "amsterdam", "brussels", "vienna", "wien", "paris", "zurich", "zürich", "prague", "warsaw", "copenhagen", "luxembourg",
+]);
 
 type CompanySummary = { name: string; total: number; active: number; latest: string };
 
@@ -348,7 +353,7 @@ function Overview({ applications, overdue, onStatus, onFollowUp, onAdd, onViewFo
   return <>
     <section className="page-intro"><div><p className="eyebrow">Job command centre</p><h1>Make the next move count.</h1><p>One calm place for every application, conversation, and well-timed nudge.</p></div><button className="button primary add-top" onClick={onAdd}>＋ New application</button></section>
     <section className="stats-grid">
-      <article className="stat-card"><div><span className="stat-icon">▤</span><small>Still in motion</small></div><strong>{String(active).padStart(2, "0")}</strong><p>{applications.length} all applications <span>↗</span></p></article>
+      <article className="stat-card"><div><span className="stat-icon">▤</span><small>Still in motion</small></div><strong className="motion-count"><span>{String(active).padStart(2, "0")}</span><i>/</i><small>{String(applications.length).padStart(2, "0")}</small></strong><p>Active / total applications <span>↗</span></p></article>
       <article className="stat-card"><div><span className="stat-icon violet">⌁</span><small>In conversation</small></div><strong>{String(conversations).padStart(2, "0")}</strong><p>Recruiter to final round</p></article>
       <article className="stat-card attention"><div><span className="stat-icon amber">↗</span><small>Need a nudge</small></div><strong>{String(overdue.length).padStart(2, "0")}</strong><p>Quiet for 14+ days</p></article>
       <CompanyCloudCard applications={applications} />
@@ -371,22 +376,22 @@ function MapView({ applications }: { applications: Application[] }) {
     });
     return [...grouped.values()].sort((a, b) => b.count - a.count);
   }, [applications]);
-  const mapped = locations.filter((location) => location.coords);
+  const mapped = locations.filter((location) => location.coords && REGIONAL_CITY_KEYS.has(location.city.trim().toLowerCase()));
   const max = Math.max(...locations.map((location) => location.count), 1);
   return <>
-    <section className="page-intro"><div><p className="eyebrow">Application geography</p><h1>Where opportunity lives.</h1><p>Every pin shows the number of non-rejected applications in that city.</p></div></section>
+    <section className="page-intro"><div><p className="eyebrow">Application geography</p><h1>Germany, closer to home.</h1><p>Germany and its neighbouring countries, with every pin showing non-rejected applications in that city.</p></div></section>
     <section className="map-layout">
       <article className="panel map-panel">
-        <div className="map-stage">
-          <Image src="https://upload.wikimedia.org/wikipedia/commons/8/8f/Europe_blank_map.svg" alt="Political outline map of Europe" width={972} height={673} unoptimized />
+        <div className="map-stage regional-map-stage">
+          <Image className="regional-map" src="https://upload.wikimedia.org/wikipedia/commons/7/7b/Germany_map_with_bordering_Countries.png" alt="Germany and its bordering countries" width={1319} height={1300} unoptimized />
           {mapped.map((location) => {
             const coords = location.coords!;
-            const left = 8 + ((coords.lon - (-11)) / (34 - (-11))) * 84;
-            const top = 7 + (1 - (coords.lat - 35) / (71 - 35)) * 86;
+            const left = 8 + ((coords.lon - (-5)) / (24 - (-5))) * 84;
+            const top = 8 + (1 - (coords.lat - 42.5) / (58.5 - 42.5)) * 84;
             return <button className="map-marker" style={{ left: `${left}%`, top: `${top}%`, width: `${34 + Math.min(location.count, 5) * 6}px`, height: `${34 + Math.min(location.count, 5) * 6}px` }} key={location.city} aria-label={`${location.city}: ${location.count} applications`}><b>{location.count}</b><span>{location.city}</span></button>;
           })}
         </div>
-        <a className="map-credit" href="https://commons.wikimedia.org/wiki/File:Europe_blank_map.svg" target="_blank" rel="noreferrer">Europe map · Wikimedia Commons</a>
+        <a className="map-credit" href="https://commons.wikimedia.org/wiki/File:Germany_map_with_bordering_Countries.png" target="_blank" rel="noreferrer">Germany and bordering countries · Wikimedia Commons</a>
       </article>
       <aside className="panel location-list"><div className="panel-head"><div><p className="eyebrow">City breakdown</p><h2>{locations.length} places</h2></div></div>{locations.map((location, index) => <div className="location-row" key={location.city}><span className="rank">{String(index + 1).padStart(2, "0")}</span><div><strong>{location.city}</strong><span>{location.count} {location.count === 1 ? "application" : "applications"}</span></div><i><b style={{ width: `${(location.count / max) * 100}%` }} /></i></div>)}</aside>
     </section>
