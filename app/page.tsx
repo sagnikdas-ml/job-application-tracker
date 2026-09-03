@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 
 type View = "overview" | "applications" | "map" | "companies" | "followups" | "manage";
@@ -72,7 +72,7 @@ const APPLICATION_SOURCES = [
 const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "⌁" },
   { id: "applications", label: "Applications", icon: "▤" },
-  { id: "map", label: "Germany map", icon: "⌖" },
+  { id: "map", label: "Europe map", icon: "⌖" },
   { id: "companies", label: "Companies", icon: "◫" },
   { id: "followups", label: "Follow-ups", icon: "↗" },
   { id: "manage", label: "Manage records", icon: "✎" },
@@ -128,9 +128,34 @@ const CITY_COORDS: Record<string, { lon: number; lat: number }> = {
   leipzig: { lon: 12.3731, lat: 51.3397 }, dresden: { lon: 13.7373, lat: 51.0504 }, hannover: { lon: 9.732, lat: 52.3759 },
   bremen: { lon: 8.8017, lat: 53.0793 }, karlsruhe: { lon: 8.4037, lat: 49.0069 }, mannheim: { lon: 8.466, lat: 49.4875 },
   walldorf: { lon: 8.6432, lat: 49.3064 }, bonn: { lon: 7.0982, lat: 50.7374 }, dortmund: { lon: 7.4653, lat: 51.5136 },
+  amsterdam: { lon: 4.9041, lat: 52.3676 }, brussels: { lon: 4.3517, lat: 50.8503 }, vienna: { lon: 16.3738, lat: 48.2082 },
+  wien: { lon: 16.3738, lat: 48.2082 }, paris: { lon: 2.3522, lat: 48.8566 }, madrid: { lon: -3.7038, lat: 40.4168 },
+  barcelona: { lon: 2.1734, lat: 41.3851 }, lisbon: { lon: -9.1393, lat: 38.7223 }, rome: { lon: 12.4964, lat: 41.9028 },
+  milan: { lon: 9.19, lat: 45.4642 }, zurich: { lon: 8.5417, lat: 47.3769 }, zürich: { lon: 8.5417, lat: 47.3769 },
+  prague: { lon: 14.4378, lat: 50.0755 }, warsaw: { lon: 21.0122, lat: 52.2297 }, copenhagen: { lon: 12.5683, lat: 55.6761 },
+  stockholm: { lon: 18.0686, lat: 59.3293 }, helsinki: { lon: 24.9384, lat: 60.1699 }, dublin: { lon: -6.2603, lat: 53.3498 },
+  london: { lon: -0.1276, lat: 51.5072 }, budapest: { lon: 19.0402, lat: 47.4979 }, bucharest: { lon: 26.1025, lat: 44.4268 },
+  sofia: { lon: 23.3219, lat: 42.6977 }, athens: { lon: 23.7275, lat: 37.9838 }, tallinn: { lon: 24.7536, lat: 59.437 },
+  riga: { lon: 24.1052, lat: 56.9496 }, vilnius: { lon: 25.2797, lat: 54.6872 }, ljubljana: { lon: 14.5058, lat: 46.0569 },
+  zagreb: { lon: 15.9819, lat: 45.815 }, bratislava: { lon: 17.1077, lat: 48.1486 }, luxembourg: { lon: 6.1319, lat: 49.6116 },
 };
 
 const TERMINAL_STATUSES = new Set(["Selected", "Rejected", "Withdrawn"]);
+
+type CompanySummary = { name: string; total: number; active: number; latest: string };
+
+function getCompanyStats(applications: Application[]) {
+  const grouped = new Map<string, CompanySummary>();
+  applications.forEach((application) => {
+    const key = application.company.trim().toLowerCase();
+    const current = grouped.get(key) || { name: application.company, total: 0, active: 0, latest: application.appliedAt };
+    current.total += 1;
+    if (!TERMINAL_STATUSES.has(application.status)) current.active += 1;
+    if (new Date(application.appliedAt) > new Date(current.latest)) current.latest = application.appliedAt;
+    grouped.set(key, current);
+  });
+  return [...grouped.values()].sort((a, b) => b.active - a.active || b.total - a.total || a.name.localeCompare(b.name));
+}
 
 function daysSince(value: string) {
   if (!value) return 999;
@@ -307,16 +332,26 @@ function ApplicationsTable({ applications, onStatus, onFollowUp }: { application
   );
 }
 
+function CompanyCloudCard({ applications }: { applications: Application[] }) {
+  const companies = useMemo(() => getCompanyStats(applications).slice(0, 7), [applications]);
+  return <article className="stat-card company-cloud-card">
+    <div><span className="stat-icon green">◫</span><small>Companies in orbit</small></div>
+    <div className="mini-company-cloud" aria-label={`${companies.length} companies in the application mix`}>
+      {companies.length ? companies.map((company, index) => <span key={company.name} style={{ "--cloud-index": index, "--cloud-weight": Math.min(company.active, 4) } as CSSProperties}>{company.name}</span>) : <p>No companies yet</p>}
+    </div>
+  </article>;
+}
+
 function Overview({ applications, overdue, onStatus, onFollowUp, onAdd, onViewFollowups }: { applications: Application[]; overdue: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onAdd: () => void; onViewFollowups: () => void }) {
   const active = applications.filter((application) => !TERMINAL_STATUSES.has(application.status)).length;
   const conversations = applications.filter((application) => ["Recruiter Screen", "Interview", "Technical Challenge", "Final Round"].includes(application.status)).length;
   return <>
     <section className="page-intro"><div><p className="eyebrow">Job command centre</p><h1>Make the next move count.</h1><p>One calm place for every application, conversation, and well-timed nudge.</p></div><button className="button primary add-top" onClick={onAdd}>＋ New application</button></section>
     <section className="stats-grid">
-      <article className="stat-card"><div><span className="stat-icon">▤</span><small>All applications</small></div><strong>{String(applications.length).padStart(2, "0")}</strong><p>{active} still in motion <span>↗</span></p></article>
+      <article className="stat-card"><div><span className="stat-icon">▤</span><small>Still in motion</small></div><strong>{String(active).padStart(2, "0")}</strong><p>{applications.length} all applications <span>↗</span></p></article>
       <article className="stat-card"><div><span className="stat-icon violet">⌁</span><small>In conversation</small></div><strong>{String(conversations).padStart(2, "0")}</strong><p>Recruiter to final round</p></article>
       <article className="stat-card attention"><div><span className="stat-icon amber">↗</span><small>Need a nudge</small></div><strong>{String(overdue.length).padStart(2, "0")}</strong><p>Quiet for 14+ days</p></article>
-      <article className="stat-card"><div><span className="stat-icon green">⌖</span><small>Cities reached</small></div><strong>{String(new Set(applications.map((application) => application.city.toLowerCase())).size).padStart(2, "0")}</strong><p>Across Germany</p></article>
+      <CompanyCloudCard applications={applications} />
     </section>
     {overdue.length > 0 && <section className="reminder-banner"><span className="reminder-bell">♩</span><div><strong>{overdue.length} {overdue.length === 1 ? "application has" : "applications have"} gone quiet.</strong><p>A thoughtful follow-up can move a conversation back to the top of the inbox.</p></div><button onClick={onViewFollowups}>Review follow-ups <span>→</span></button></section>}
     <section className="panel table-panel">
@@ -343,15 +378,15 @@ function MapView({ applications }: { applications: Application[] }) {
     <section className="map-layout">
       <article className="panel map-panel">
         <div className="map-stage">
-          <Image src="https://upload.wikimedia.org/wikipedia/commons/0/09/Germany_blank_map.svg" alt="Outline map of Germany" width={520} height={620} unoptimized />
+          <Image src="https://upload.wikimedia.org/wikipedia/commons/8/8f/Europe_blank_map.svg" alt="Political outline map of Europe" width={972} height={673} unoptimized />
           {mapped.map((location) => {
             const coords = location.coords!;
-            const left = 10 + ((coords.lon - 5.87) / (15.04 - 5.87)) * 80;
-            const top = 7 + (1 - (coords.lat - 47.27) / (55.06 - 47.27)) * 86;
+            const left = 8 + ((coords.lon - (-11)) / (34 - (-11))) * 84;
+            const top = 7 + (1 - (coords.lat - 35) / (71 - 35)) * 86;
             return <button className="map-marker" style={{ left: `${left}%`, top: `${top}%`, width: `${34 + Math.min(location.count, 5) * 6}px`, height: `${34 + Math.min(location.count, 5) * 6}px` }} key={location.city} aria-label={`${location.city}: ${location.count} applications`}><b>{location.count}</b><span>{location.city}</span></button>;
           })}
         </div>
-        <a className="map-credit" href="https://commons.wikimedia.org/wiki/File:Germany_blank_map.svg" target="_blank" rel="noreferrer">Map outline · Wikimedia Commons</a>
+        <a className="map-credit" href="https://commons.wikimedia.org/wiki/File:Europe_blank_map.svg" target="_blank" rel="noreferrer">Europe map · Wikimedia Commons</a>
       </article>
       <aside className="panel location-list"><div className="panel-head"><div><p className="eyebrow">City breakdown</p><h2>{locations.length} places</h2></div></div>{locations.map((location, index) => <div className="location-row" key={location.city}><span className="rank">{String(index + 1).padStart(2, "0")}</span><div><strong>{location.city}</strong><span>{location.count} {location.count === 1 ? "application" : "applications"}</span></div><i><b style={{ width: `${(location.count / max) * 100}%` }} /></i></div>)}</aside>
     </section>
@@ -359,22 +394,35 @@ function MapView({ applications }: { applications: Application[] }) {
 }
 
 function CompaniesView({ applications }: { applications: Application[] }) {
-  const companies = useMemo(() => {
-    const grouped = new Map<string, { name: string; total: number; active: number; latest: string }>();
-    applications.forEach((application) => {
-      const key = application.company.trim().toLowerCase();
-      const current = grouped.get(key) || { name: application.company, total: 0, active: 0, latest: application.appliedAt };
-      current.total += 1;
-      if (!TERMINAL_STATUSES.has(application.status)) current.active += 1;
-      if (new Date(application.appliedAt) > new Date(current.latest)) current.latest = application.appliedAt;
-      grouped.set(key, current);
-    });
-    return [...grouped.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  }, [applications]);
-  const max = Math.max(...companies.map((company) => company.total), 1);
+  const companies = useMemo(() => getCompanyStats(applications), [applications]);
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const selected = companies.find((company) => company.name === selectedName) || null;
+  const maxActive = Math.max(...companies.map((company) => company.active), 1);
   return <>
     <section className="page-intro"><div><p className="eyebrow">Company signals</p><h1>Who has your attention?</h1><p>See where you are concentrating your search and where the conversations remain active.</p></div></section>
-    <section className="panel companies-panel"><div className="panel-head"><div><p className="eyebrow">Applications per company</p><h2>{companies.length} companies in the mix</h2></div></div><div className="company-bars">{companies.map((company, index) => <article key={company.name}><div className="company-rank">{String(index + 1).padStart(2, "0")}</div><span className="company-avatar large">{company.name.slice(0, 1).toUpperCase()}</span><div className="company-bar-copy"><div><strong>{company.name}</strong><span>{company.active} active · latest {formatDate(company.latest)}</span></div><div className="bar-track"><i style={{ width: `${Math.max(8, (company.total / max) * 100)}%` }} /></div></div><b className="company-total">{company.total}</b></article>)}</div></section>
+    <section className="panel companies-panel word-cloud-panel">
+      <div className="panel-head"><div><p className="eyebrow">Active application cloud</p><h2>{companies.length} companies in the mix</h2></div><span className="cloud-hint">Select a company for the full count</span></div>
+      {companies.length ? <div className="company-word-cloud" aria-label="Companies sized by their number of open applications">
+        {companies.map((company, index) => {
+          const scale = company.active / maxActive;
+          const fontSize = 18 + scale * 42;
+          return <button
+            key={company.name}
+            className={selectedName === company.name ? "selected" : ""}
+            style={{ fontSize: `${fontSize}px`, "--word-delay": `${(index % 8) * -0.42}s` } as CSSProperties}
+            onClick={() => setSelectedName(company.name)}
+            aria-pressed={selectedName === company.name}
+            aria-label={`${company.name}, ${company.active} open applications`}
+          >{company.name}</button>;
+        })}
+      </div> : <div className="empty-state"><span>◫</span><h3>No companies yet</h3><p>Add an application to start the cloud.</p></div>}
+      {selected && <aside className="company-cloud-detail" aria-live="polite">
+        <div><span className="company-avatar large">{selected.name.slice(0, 1).toUpperCase()}</span><div><small>Selected company</small><strong>{selected.name}</strong></div></div>
+        <dl><div><dt>Open applications</dt><dd>{selected.active}</dd></div><div><dt>Total applications</dt><dd>{selected.total}</dd></div></dl>
+        <p>Total includes rejected, withdrawn, and selected applications.</p>
+        <button className="icon-button" onClick={() => setSelectedName(null)} aria-label="Close company details">×</button>
+      </aside>}
+    </section>
   </>;
 }
 
