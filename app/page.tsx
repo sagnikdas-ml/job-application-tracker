@@ -239,12 +239,22 @@ function daysSince(value: string) {
   return Math.max(0, Math.round((startOfDay(Date.now()) - startOfDay(time)) / 86_400_000));
 }
 
-// Bucket index 0 = current (in-progress) week, 1 = last week, etc.
+// Bucket index 0 = current calendar week (Sun–Sat), 1 = last week, etc.
 function weeklyBuckets(applications: Application[], weeks: number) {
   const buckets = Array.from({ length: weeks }, () => 0);
+  const now = startOfDay(Date.now());
+  const todayWeekDay = new Date(now).getDay();
+  const startOfThisWeek = now - (todayWeekDay * 86_400_000);
+
   applications.forEach((application) => {
-    const week = Math.floor(daysSince(application.appliedAt) / 7);
-    if (week >= 0 && week < weeks) buckets[week] += 1;
+    const appTime = startOfDay(new Date(application.appliedAt).getTime());
+    let weekIndex;
+    if (appTime >= startOfThisWeek) {
+      weekIndex = 0;
+    } else {
+      weekIndex = Math.ceil((startOfThisWeek - appTime) / (7 * 86_400_000));
+    }
+    if (weekIndex >= 0 && weekIndex < weeks) buckets[weekIndex] += 1;
   });
   return buckets;
 }
@@ -595,7 +605,6 @@ function Overview({ applications, allApplications, overdue, onStatus, onFollowUp
     <section className="panel table-panel">
       <div className="panel-head"><div><p className="eyebrow">The pipeline</p><h2>Recent applications</h2></div><button className="text-button" onClick={onAdd}>＋ Add another</button></div>
       <ApplicationsTable applications={applications.slice(0, 6)} onStatus={onStatus} onFollowUp={onFollowUp} onView={onView} />
-      <p className="panel-footnote">Rejected applications are hidden here — see the Applications tab for the full history.</p>
     </section>
   </>;
 }
