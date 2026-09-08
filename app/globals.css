@@ -155,6 +155,7 @@ button:disabled { cursor: wait; opacity: .65; }
 .text-button:hover { transform: translateY(-1px); background: var(--accent-light); }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .applications-table { width: 100%; min-width: 850px; border-spacing: 0; border-collapse: separate; }
+.applications-table:has(th:nth-child(7)) { min-width: 990px; }
 .applications-table th { padding: 10px 12px; color: var(--soft); font: 650 9px var(--font-mono), monospace; letter-spacing: .09em; text-align: left; text-transform: uppercase; border-bottom: 1px solid var(--line-soft); }
 .applications-table td { padding: 14px 12px; border-bottom: 1px solid var(--line-soft); font-size: 11px; transition: background .18s, transform .18s; }
 .applications-table tbody tr { position: relative; transition: transform .18s, box-shadow .18s; }
