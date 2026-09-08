@@ -190,13 +190,15 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
 .empty-state h3 { margin: 10px 0 4px; color: var(--ink); font: 700 21px var(--font-display), Georgia, serif; }
 .empty-state p { margin: 0; font-size: 12px; }
 .all-applications { padding-top: 17px; }
-.filters { padding: 0 3px 17px; display: grid; grid-template-columns: minmax(230px, 1fr) 185px auto; align-items: center; gap: 11px; border-bottom: 1px solid var(--line-soft); }
+.filters { padding: 0 3px 17px; display: grid; grid-template-columns: minmax(230px, 1fr) 185px auto auto; align-items: center; gap: 11px; border-bottom: 1px solid var(--line-soft); }
 .search-field { min-height: 42px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; background: white; transition: border .18s, box-shadow .18s; }
 .search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(75,82,89,.1); }
 .search-field span { color: var(--soft); }
 .search-field input { width: 100%; border: 0; outline: 0; background: transparent; font-size: 12px; }
 .filters > select { height: 42px; padding: 0 12px; color: var(--muted); font-size: 11px; border: 1px solid var(--line); border-radius: 10px; background: white; }
 .filters > span { color: var(--soft); font: 600 10px var(--font-mono), monospace; }
+.download-csv { min-height: 42px; padding: 0 16px; white-space: nowrap; }
+.download-csv:disabled { opacity: .5; cursor: not-allowed; transform: none; }
 
 /* Map */
 .map-intro { margin-bottom: 22px; }

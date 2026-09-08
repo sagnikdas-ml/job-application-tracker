@@ -274,6 +274,34 @@ function formatDateTime(value: string, fallback = "—") {
   return new Intl.DateTimeFormat("en-DE", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
+function escapeCsvValue(value: string) {
+  const stringValue = value ?? "";
+  return /[",\r\n]/.test(stringValue) ? `"${stringValue.replace(/"/g, '""')}"` : stringValue;
+}
+
+function downloadApplicationsCsv(applications: Application[]) {
+  const headers = ["Company", "Position", "City", "Work mode", "Applied", "Last touch", "Last changed", "Status", "JD"];
+  const rows = applications.map((application) => [
+    application.company,
+    application.position,
+    application.city,
+    application.workMode,
+    formatDate(application.appliedAt),
+    application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "",
+    formatDateTime(application.updatedAt),
+    statusLabel(application.status),
+    application.notes,
+  ]);
+  const csv = [headers, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\r\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `applications-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function dateInputValue(value: string) {
   if (!value) return "";
   const date = new Date(value);
@@ -869,7 +897,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         {loading ? <section className="loading-page"><span>✦</span><p>Pulling the pipeline together…</p></section> : <>
           {view === "overview" && <Overview applications={overviewApplications} allApplications={applications} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} onOpenMomentum={() => setView("momentum")} showAlertNudge={notificationPermission === "default"} onEnableAlerts={enableAlerts} />}
           {view === "momentum" && <MomentumView applications={applications} onBack={() => setView("overview")} />}
-          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} showUpdatedAt /></section></>}
+          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} showUpdatedAt /></section></>}
           {view === "map" && <MapView applications={applications} />}
           {view === "companies" && <CompaniesView applications={applications} />}
           {view === "followups" && <FollowUpsView applications={applications} onFollowUp={setFollowUpTarget} onEnableAlerts={enableAlerts} />}
