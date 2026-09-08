@@ -14,3 +14,14 @@
 For daily email reminders, put your email in the generated **Settings** sheet and run `setupDailyReminderTrigger()` once. The script emails you around 09:00 when an active application has not been followed up for 14 days.
 
 The browser never talks to Apps Script directly. The password-protected Cloudflare Worker endpoint proxies the request and keeps the Apps Script URL/token out of the client bundle.
+
+## Updating an already-deployed script
+
+When you change `Code.gs` after it's already deployed (e.g. adding a new allowed status), don't create a new deployment — that generates a different `/exec` URL that won't match `APPS_SCRIPT_URL` in `app/api/jobs/route.ts`. Instead:
+
+1. Paste the updated `Code.gs` into the same Apps Script project.
+2. **Deploy → Manage deployments**.
+3. Click the pencil/edit icon on the existing active deployment.
+4. Set **Version** to **New version**, then **Deploy**.
+
+This keeps the same URL and token, so nothing in the Worker needs to change.
