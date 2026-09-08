@@ -3,7 +3,7 @@
 import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 
-type View = "overview" | "applications" | "map" | "companies" | "followups" | "manage";
+type View = "overview" | "applications" | "map" | "companies" | "followups" | "manage" | "momentum";
 type AuthState = "checking" | "locked" | "unlocked";
 
 type FollowUp = {
@@ -40,16 +40,22 @@ type ApiResponse = {
   applications?: Application[];
 };
 
-const STATUSES = [
-  "Applied",
-  "Recruiter Screen",
-  "Interview",
-  "Technical Challenge",
-  "Final Round",
-  "Offer",
-  "Selected",
-  "Rejected",
-  "Withdrawn",
+// "Rejected" (no stage) is the pre-existing sheet value — old rows keep working with zero Apps Script
+// changes, but are displayed as "Rejected – Application" (a label-only mapping, not a new stored value).
+// "Rejected – Interview" and "Rejected – Offer" are genuinely new stored values — saving one of those
+// requires Code.gs's ALLOWED_STATUSES to include them (a one-time redeploy of the existing deployment,
+// see google-apps-script/README.md — no sheet data or columns change).
+const REJECTED_STATUSES = ["Rejected", "Rejected – Interview", "Rejected – Offer"];
+const STATUS_LABEL_OVERRIDES: Record<string, string> = { Rejected: "Rejected – Application" };
+function statusLabel(status: string) {
+  return STATUS_LABEL_OVERRIDES[status] || status;
+}
+
+const STATUS_GROUPS: { label: string; statuses: string[] }[] = [
+  { label: "Active", statuses: ["Applied", "Recruiter Screen", "Interview", "Technical Challenge", "Final Round", "Offer"] },
+  { label: "Outcome", statuses: ["Selected"] },
+  { label: "Rejected", statuses: REJECTED_STATUSES },
+  { label: "Withdrawn", statuses: ["Withdrawn"] },
 ];
 
 const APPLICATION_SOURCES = [
@@ -66,6 +72,12 @@ const APPLICATION_SOURCES = [
   "Company website",
   "Referral",
   "Recruiter",
+  "Foorilla",
+  "Glassdoor",
+  "Wellfound (AngelList)",
+  "Welcome to the Jungle",
+  "Otta",
+  "Monster",
   "Other",
 ];
 
@@ -168,7 +180,11 @@ const CITY_COORDS: Record<string, { lon: number; lat: number }> = {
   aalborg: { lon: 9.9217, lat: 57.0488 }, esbjerg: { lon: 8.4594, lat: 55.4765 },
 };
 
-const TERMINAL_STATUSES = new Set(["Selected", "Rejected", "Withdrawn"]);
+const TERMINAL_STATUSES = new Set(["Selected", "Withdrawn", ...REJECTED_STATUSES]);
+const REJECTED_STATUS_SET = new Set(REJECTED_STATUSES);
+function isRejected(status: string) { return REJECTED_STATUS_SET.has(status); }
+function isTerminal(status: string) { return TERMINAL_STATUSES.has(status); }
+
 const REGIONAL_BOUNDS = { west: -5, east: 24, south: 42.5, north: 58.5 };
 
 function cityKey(value: string) {
@@ -179,6 +195,22 @@ function isRegionalCoordinate(coords: { lon: number; lat: number }) {
   return coords.lon >= REGIONAL_BOUNDS.west && coords.lon <= REGIONAL_BOUNDS.east && coords.lat >= REGIONAL_BOUNDS.south && coords.lat <= REGIONAL_BOUNDS.north;
 }
 
+// Display-name overrides for CITY_COORDS keys whose accent-stripped spelling isn't a clean title-case of itself.
+const CITY_DISPLAY_OVERRIDES: Record<string, string> = {
+  munchen: "München", nurnberg: "Nürnberg", koln: "Köln", dusseldorf: "Düsseldorf",
+  "frankfurt am main": "Frankfurt am Main", gottingen: "Göttingen", lubeck: "Lübeck",
+  wurzburg: "Würzburg", saarbrucken: "Saarbrücken", munster: "Münster", osnabruck: "Osnabrück",
+  wien: "Wien (Vienna)", "freiburg im breisgau": "Freiburg im Breisgau",
+  geneve: "Genève", "den haag": "Den Haag", antwerpen: "Antwerpen", gent: "Gent",
+  plzen: "Plzeň", "st gallen": "St. Gallen", ghent: "Ghent",
+};
+
+function cityDisplayName(key: string) {
+  return CITY_DISPLAY_OVERRIDES[key] || key.replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+const CITY_SUGGESTIONS = Object.keys(CITY_COORDS).map(cityDisplayName).sort((a, b) => a.localeCompare(b));
+
 type CompanySummary = { name: string; total: number; active: number; latest: string };
 
 function getCompanyStats(applications: Application[]) {
@@ -187,18 +219,45 @@ function getCompanyStats(applications: Application[]) {
     const key = application.company.trim().toLowerCase();
     const current = grouped.get(key) || { name: application.company, total: 0, active: 0, latest: application.appliedAt };
     current.total += 1;
-    if (!TERMINAL_STATUSES.has(application.status)) current.active += 1;
+    if (!isTerminal(application.status)) current.active += 1;
     if (new Date(application.appliedAt) > new Date(current.latest)) current.latest = application.appliedAt;
     grouped.set(key, current);
   });
   return [...grouped.values()].sort((a, b) => b.active - a.active || b.total - a.total || a.name.localeCompare(b.name));
 }
 
+function startOfDay(ms: number) {
+  const date = new Date(ms);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
 function daysSince(value: string) {
   if (!value) return 999;
   const time = new Date(value).getTime();
   if (Number.isNaN(time)) return 999;
-  return Math.max(0, Math.floor((Date.now() - time) / 86_400_000));
+  return Math.max(0, Math.round((startOfDay(Date.now()) - startOfDay(time)) / 86_400_000));
+}
+
+// Bucket index 0 = current (in-progress) week, 1 = last week, etc.
+function weeklyBuckets(applications: Application[], weeks: number) {
+  const buckets = Array.from({ length: weeks }, () => 0);
+  applications.forEach((application) => {
+    const week = Math.floor(daysSince(application.appliedAt) / 7);
+    if (week >= 0 && week < weeks) buckets[week] += 1;
+  });
+  return buckets;
+}
+
+// Duolingo-style streak: an empty in-progress current week doesn't break a streak still building from prior weeks.
+function weeklyStreak(buckets: number[]) {
+  let index = buckets[0] > 0 ? 0 : 1;
+  let streak = 0;
+  while (index < buckets.length && buckets[index] > 0) {
+    streak += 1;
+    index += 1;
+  }
+  return streak;
 }
 
 function formatDate(value: string, fallback = "—") {
@@ -217,7 +276,7 @@ function dateInputValue(value: string) {
 }
 
 function statusKey(status: string) {
-  return status.toLowerCase().replace(/\s+/g, "-");
+  return status.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
 function followUpAge(application: Application) {
@@ -282,7 +341,15 @@ function Brand() {
   return <a className="brand" href="#top" aria-label="Sagnik's Job Hunt home"><span className="brand-mark">S</span><span>Sagnik’s Job Hunt</span></a>;
 }
 
-function ApplicationModal({ application, onClose, onSave, busy }: { application?: Application | null; onClose: () => void; onSave: (application: Partial<Application>) => Promise<void>; busy: boolean }) {
+function StatusOptions() {
+  return <>{STATUS_GROUPS.map((group) => (
+    <optgroup label={group.label} key={group.label}>
+      {group.statuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
+    </optgroup>
+  ))}</>;
+}
+
+function ApplicationModal({ application, onClose, onSave, busy, companyOptions, positionOptions }: { application?: Application | null; onClose: () => void; onSave: (application: Partial<Application>) => Promise<void>; busy: boolean; companyOptions: string[]; positionOptions: string[] }) {
   const editing = Boolean(application);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -296,19 +363,22 @@ function ApplicationModal({ application, onClose, onSave, busy }: { application?
         <div className="modal-head"><div><p className="eyebrow">{editing ? "Record maintenance" : "A fresh possibility"}</p><h2 id="new-application-title">{editing ? "Edit application" : "Add an application"}</h2>{editing && <p>{application!.company} · applied {formatDate(application!.appliedAt)}</p>}</div><button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button></div>
         <form onSubmit={submit}>
           <div className="form-grid">
-            <label><span>Company name *</span><input name="company" defaultValue={application?.company || ""} placeholder="e.g. Siemens" required autoFocus /></label>
-            <label><span>Position name *</span><input name="position" defaultValue={application?.position || ""} placeholder="e.g. AI Engineer" required /></label>
-            <label><span>City *</span><input name="city" defaultValue={application?.city || ""} placeholder="e.g. Nuremberg" required /></label>
+            <label><span>Company name *</span><input name="company" list="company-suggestions" defaultValue={application?.company || ""} placeholder="e.g. Siemens" required autoFocus /></label>
+            <label><span>Position name *</span><input name="position" list="role-suggestions" defaultValue={application?.position || ""} placeholder="e.g. AI Engineer" required /></label>
+            <label><span>City *</span><input name="city" list="city-suggestions" defaultValue={application?.city || ""} placeholder="e.g. Nuremberg" required /></label>
             <label><span>Work mode</span><select name="workMode" defaultValue={application?.workMode || "Hybrid"}><option>Hybrid</option><option>On-site</option><option>Remote</option></select></label>
-            <label><span>Status</span><select name="status" defaultValue={application?.status || "Applied"}>{STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>
+            <label><span>Status</span><select name="status" defaultValue={application?.status || "Applied"}><StatusOptions /></select></label>
             <label><span>Application source</span><select name="source" defaultValue={application?.source || "LinkedIn"}>{application?.source && !APPLICATION_SOURCES.includes(application.source) && <option>{application.source}</option>}{APPLICATION_SOURCES.map((source) => <option key={source}>{source}</option>)}</select></label>
             {editing && <label><span>Application date *</span><input name="appliedAt" type="date" defaultValue={dateInputValue(application!.appliedAt)} required /></label>}
             <label className="wide"><span>Job posting URL</span><input name="jobUrl" type="url" defaultValue={application?.jobUrl || ""} placeholder="https://…" /></label>
             <label><span>Salary range</span><input name="salaryRange" defaultValue={application?.salaryRange || ""} placeholder="e.g. €65k–€78k" /></label>
             <label><span>Contact name</span><input name="contactName" defaultValue={application?.contactName || ""} placeholder="Recruiter or hiring manager" /></label>
             <label className="wide"><span>Contact email</span><input name="contactEmail" type="email" defaultValue={application?.contactEmail || ""} placeholder="name@company.com" /></label>
-            <label className="wide"><span>Notes</span><textarea name="notes" rows={3} defaultValue={application?.notes || ""} placeholder="Why this role, referral context, preparation notes…" /></label>
+            <label className="wide"><span>Job description / notes</span><textarea name="notes" rows={3} defaultValue={application?.notes || ""} placeholder="Paste the JD, referral context, preparation notes…" /></label>
           </div>
+          <datalist id="company-suggestions">{companyOptions.map((name) => <option key={name} value={name} />)}</datalist>
+          <datalist id="role-suggestions">{positionOptions.map((name) => <option key={name} value={name} />)}</datalist>
+          <datalist id="city-suggestions">{CITY_SUGGESTIONS.map((name) => <option key={name} value={name} />)}</datalist>
           <div className="auto-date"><span>✦</span><div><strong>{editing ? "Application date can be corrected" : "Application date is automatic"}</strong><small>{editing ? `Currently ${formatDate(application!.appliedAt)} · change the date field above if needed` : `${formatDate(new Date().toISOString())} · you can trace it back any time`}</small></div></div>
           <div className="modal-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Save application"} <span>→</span></button></div>
         </form>
@@ -342,25 +412,59 @@ function FollowUpModal({ application, onClose, onSave, busy }: { application: Ap
   );
 }
 
-function StatusSelect({ application, onChange }: { application: Application; onChange: (id: string, status: string) => void }) {
-  return <select className="status-select" data-status={statusKey(application.status)} value={application.status} onChange={(event) => onChange(application.id, event.target.value)} aria-label={`Status for ${application.company}`}>{STATUSES.map((status) => <option key={status}>{status}</option>)}</select>;
+function JobDetailModal({ application, onClose, onEdit }: { application: Application; onClose: () => void; onEdit: () => void }) {
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="modal detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+        <div className="modal-head">
+          <div>
+            <p className="eyebrow">Application detail</p>
+            <h2 id="detail-title">{application.company}</h2>
+            <p>{application.position} · {application.city}</p>
+          </div>
+          <button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <span className="status-pill" data-status={statusKey(application.status)}>{statusLabel(application.status)}</span>
+        <dl className="detail-grid">
+          <div><dt>Work mode</dt><dd>{application.workMode || "—"}</dd></div>
+          <div><dt>Source</dt><dd>{application.source || "—"}</dd></div>
+          <div><dt>Salary range</dt><dd>{application.salaryRange || "—"}</dd></div>
+          <div><dt>Applied</dt><dd>{formatDate(application.appliedAt)}</dd></div>
+          <div><dt>Last follow-up</dt><dd>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Not yet"}</dd></div>
+          <div><dt>Contact</dt><dd>{application.contactName || "—"}{application.contactEmail ? ` · ${application.contactEmail}` : ""}</dd></div>
+        </dl>
+        <div className="detail-notes">
+          <p className="eyebrow">Job description &amp; notes</p>
+          <div>{application.notes || "No notes recorded yet."}</div>
+        </div>
+        <div className="modal-actions">
+          {application.jobUrl && <a className="button primary" href={application.jobUrl} target="_blank" rel="noopener noreferrer">View job posting <span>↗</span></a>}
+          <button className="button ghost" type="button" onClick={onEdit}>✎ Edit record</button>
+        </div>
+      </section>
+    </div>
+  );
 }
 
-function ApplicationsTable({ applications, onStatus, onFollowUp }: { applications: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void }) {
+function StatusSelect({ application, onChange }: { application: Application; onChange: (id: string, status: string) => void }) {
+  return <select className="status-select" data-status={statusKey(application.status)} value={application.status} onChange={(event) => onChange(application.id, event.target.value)} aria-label={`Status for ${application.company}`}><StatusOptions /></select>;
+}
+
+function ApplicationsTable({ applications, onStatus, onFollowUp, onView }: { applications: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onView: (application: Application) => void }) {
   return (
     <div className="table-scroll">
       <table className="applications-table">
         <thead><tr><th>Company / role</th><th>Location</th><th>Applied</th><th>Last touch</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
         <tbody>{applications.map((application) => {
           const age = followUpAge(application);
-          const overdue = age >= 14 && !TERMINAL_STATUSES.has(application.status);
+          const overdue = age >= 14 && !isTerminal(application.status);
           return <tr key={application.id}>
-            <td><div className="company-cell"><span className="company-avatar">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.position}</span></div></div></td>
+            <td><button type="button" className="company-cell company-cell-button" onClick={() => onView(application)} aria-label={`View details for ${application.company} · ${application.position}`}><span className="company-avatar">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.position}</span></div></button></td>
             <td><strong className="location-name">{application.city}</strong><span className="cell-subtext">{application.workMode || "—"}</span></td>
             <td><strong>{formatDate(application.appliedAt)}</strong><span className="cell-subtext">{daysSince(application.appliedAt)} days ago</span></td>
             <td><strong className={overdue ? "overdue-text" : ""}>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Not yet"}</strong><span className="cell-subtext">{overdue ? `${age} days · overdue` : `${age} days ago`}</span></td>
             <td><StatusSelect application={application} onChange={onStatus} /></td>
-            <td><button className="nudge-button" onClick={() => onFollowUp(application)}>↗ <span>Follow up</span></button></td>
+            <td>{!isTerminal(application.status) && <button className="nudge-button" onClick={() => onFollowUp(application)}>↗ <span>Follow up</span></button>}</td>
           </tr>;
         })}</tbody>
       </table>
@@ -369,31 +473,92 @@ function ApplicationsTable({ applications, onStatus, onFollowUp }: { application
   );
 }
 
-function CompanyCloudCard({ applications }: { applications: Application[] }) {
-  const companies = useMemo(() => getCompanyStats(applications).slice(0, 7), [applications]);
-  return <article className="stat-card company-cloud-card">
-    <div><span className="stat-icon green">◫</span><small>Companies in orbit</small></div>
-    <div className="mini-company-cloud" aria-label={`${companies.length} companies in the application mix`}>
-      {companies.length ? companies.map((company, index) => <span key={company.name} style={{ "--cloud-index": index, "--cloud-weight": Math.min(company.active, 4) } as CSSProperties}>{company.name}</span>) : <p>No companies yet</p>}
-    </div>
-  </article>;
+function WeeklyMomentumCard({ applications, onOpen }: { applications: Application[]; onOpen: () => void }) {
+  const buckets = useMemo(() => weeklyBuckets(applications, 2), [applications]);
+  const [thisWeek, lastWeek] = buckets;
+  const delta = thisWeek - lastWeek;
+  const trendClass = delta > 0 ? "trend-up" : delta < 0 ? "trend-down" : "";
+  const trendArrow = delta > 0 ? "↑" : delta < 0 ? "↓" : "→";
+  const trendLabel = delta === 0 ? "Same pace as last week" : `${delta > 0 ? "+" : ""}${delta} vs last week (${lastWeek})`;
+  return <button type="button" className="stat-card momentum-trigger" onClick={onOpen} aria-label="View weekly momentum details">
+    <div><span className="stat-icon green">↥</span><small>This week&apos;s momentum</small></div>
+    <strong>{String(thisWeek).padStart(2, "0")}</strong>
+    <p className={trendClass}>{trendLabel} <span>{trendArrow}</span></p>
+  </button>;
 }
 
-function Overview({ applications, overdue, onStatus, onFollowUp, onAdd, onViewFollowups }: { applications: Application[]; overdue: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onAdd: () => void; onViewFollowups: () => void }) {
-  const active = applications.filter((application) => !TERMINAL_STATUSES.has(application.status)).length;
+function MomentumView({ applications, onBack }: { applications: Application[]; onBack: () => void }) {
+  const weeks = 8;
+  const buckets = useMemo(() => weeklyBuckets(applications, weeks), [applications]);
+  const streak = useMemo(() => weeklyStreak(buckets), [buckets]);
+  const [thisWeek, lastWeek] = buckets;
+  const delta = thisWeek - lastWeek;
+  const maxBucket = Math.max(...buckets, 1);
+  const rejectedThisWeek = useMemo(() => applications.filter((application) => isRejected(application.status) && daysSince(application.updatedAt) <= 6).length, [applications]);
+  const advancedThisWeek = useMemo(() => applications.filter((application) => ["Recruiter Screen", "Interview", "Technical Challenge", "Final Round", "Offer", "Selected"].includes(application.status) && daysSince(application.updatedAt) <= 6).length, [applications]);
+  const weekLabel = (index: number) => index === 0 ? "This week" : index === 1 ? "Last week" : `${index} weeks ago`;
+
+  return <>
+    <section className="page-intro momentum-intro">
+      <div>
+        <button className="text-button back-link" type="button" onClick={onBack}>← Back to overview</button>
+        <p className="eyebrow">Keep the pace up</p>
+        <h1>Weekly momentum.</h1>
+        <p>How your search is trending, week over week — hindrances, progress, and whether you&apos;re keeping a steady pace.</p>
+      </div>
+    </section>
+    <section className="stats-grid">
+      <article className="stat-card streak-card">
+        <div><span className="stat-icon amber">🔥</span><small>Week streak</small></div>
+        <strong>{String(streak).padStart(2, "0")}</strong>
+        <p>{streak > 0 ? `${streak} week${streak === 1 ? "" : "s"} in a row with an application` : "Apply this week to start a streak"}</p>
+      </article>
+      <article className="stat-card">
+        <div><span className="stat-icon">▤</span><small>This week</small></div>
+        <strong>{String(thisWeek).padStart(2, "0")}</strong>
+        <p className={delta > 0 ? "trend-up" : delta < 0 ? "trend-down" : ""}>{delta === 0 ? "Same as last week" : `${delta > 0 ? "+" : ""}${delta} vs last week`} <span>{delta > 0 ? "↑" : delta < 0 ? "↓" : "→"}</span></p>
+      </article>
+      <article className="stat-card">
+        <div><span className="stat-icon violet">⌁</span><small>Moved forward</small></div>
+        <strong>{String(advancedThisWeek).padStart(2, "0")}</strong>
+        <p>Applications that progressed this week</p>
+      </article>
+      <article className="stat-card attention">
+        <div><span className="stat-icon amber">↘</span><small>Hindrances</small></div>
+        <strong>{String(rejectedThisWeek).padStart(2, "0")}</strong>
+        <p>Rejections logged this week</p>
+      </article>
+    </section>
+    <section className="panel momentum-history">
+      <div className="panel-head"><div><p className="eyebrow">Last {weeks} weeks</p><h2>Application volume over time</h2></div></div>
+      <div className="week-bars">
+        {buckets.map((count, index) => <div className="week-bar-row" key={index}>
+          <span className="week-bar-label">{weekLabel(index)}</span>
+          <div className="bar-track"><i style={{ width: `${(count / maxBucket) * 100}%` }} /></div>
+          <span className="week-bar-count">{count}</span>
+        </div>)}
+      </div>
+    </section>
+  </>;
+}
+
+function Overview({ applications, allApplications, overdue, onStatus, onFollowUp, onView, onAdd, onViewFollowups, onOpenMomentum, showAlertNudge, onEnableAlerts }: { applications: Application[]; allApplications: Application[]; overdue: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onView: (application: Application) => void; onAdd: () => void; onViewFollowups: () => void; onOpenMomentum: () => void; showAlertNudge: boolean; onEnableAlerts: () => void }) {
+  const active = applications.filter((application) => !isTerminal(application.status)).length;
   const conversations = applications.filter((application) => ["Recruiter Screen", "Interview", "Technical Challenge", "Final Round"].includes(application.status)).length;
   return <>
     <section className="page-intro"><div><p className="eyebrow">Job command centre</p><h1>Make the next move count.</h1><p>One calm place for every application, conversation, and well-timed nudge.</p></div><button className="button primary add-top" onClick={onAdd}>＋ New application</button></section>
+    {showAlertNudge && <section className="alert-nudge"><span>♩</span><p>Turn on browser alerts to get notified when applications need a follow-up.</p><button className="text-button" onClick={onEnableAlerts}>Enable alerts <span>→</span></button></section>}
     <section className="stats-grid">
-      <article className="stat-card"><div><span className="stat-icon">▤</span><small>Still in motion</small></div><strong className="motion-count"><span>{String(active).padStart(2, "0")}</span><i>/</i><small>{String(applications.length).padStart(2, "0")}</small></strong><p>Active / total applications <span>↗</span></p></article>
+      <article className="stat-card"><div><span className="stat-icon">▤</span><small>Still in motion</small></div><strong className="motion-count"><span>{String(active).padStart(2, "0")}</span><i>/</i><small>{String(allApplications.length).padStart(2, "0")}</small></strong><p>Active / all applications to date <span>↗</span></p></article>
       <article className="stat-card"><div><span className="stat-icon violet">⌁</span><small>In conversation</small></div><strong>{String(conversations).padStart(2, "0")}</strong><p>Recruiter to final round</p></article>
       <article className="stat-card attention"><div><span className="stat-icon amber">↗</span><small>Need a nudge</small></div><strong>{String(overdue.length).padStart(2, "0")}</strong><p>Quiet for 14+ days</p></article>
-      <CompanyCloudCard applications={applications} />
+      <WeeklyMomentumCard applications={allApplications} onOpen={onOpenMomentum} />
     </section>
     {overdue.length > 0 && <section className="reminder-banner"><span className="reminder-bell">♩</span><div><strong>{overdue.length} {overdue.length === 1 ? "application has" : "applications have"} gone quiet.</strong><p>A thoughtful follow-up can move a conversation back to the top of the inbox.</p></div><button onClick={onViewFollowups}>Review follow-ups <span>→</span></button></section>}
     <section className="panel table-panel">
       <div className="panel-head"><div><p className="eyebrow">The pipeline</p><h2>Recent applications</h2></div><button className="text-button" onClick={onAdd}>＋ Add another</button></div>
-      <ApplicationsTable applications={applications.slice(0, 6)} onStatus={onStatus} onFollowUp={onFollowUp} />
+      <ApplicationsTable applications={applications.slice(0, 6)} onStatus={onStatus} onFollowUp={onFollowUp} onView={onView} />
+      <p className="panel-footnote">Rejected applications are hidden here — see the Applications tab for the full history.</p>
     </section>
   </>;
 }
@@ -406,7 +571,7 @@ function MapView({ applications }: { applications: Application[] }) {
       const current = grouped.get(key);
       grouped.set(key, {
         city: current?.city || application.city,
-        active: (current?.active || 0) + (TERMINAL_STATUSES.has(application.status) ? 0 : 1),
+        active: (current?.active || 0) + (isTerminal(application.status) ? 0 : 1),
         total: (current?.total || 0) + 1,
         coords: CITY_COORDS[key],
       });
@@ -468,12 +633,12 @@ function CompaniesView({ applications }: { applications: Application[] }) {
 }
 
 function FollowUpsView({ applications, onFollowUp, onEnableAlerts }: { applications: Application[]; onFollowUp: (application: Application) => void; onEnableAlerts: () => void }) {
-  const candidates = applications.filter((application) => !TERMINAL_STATUSES.has(application.status)).sort((a, b) => followUpAge(b) - followUpAge(a));
+  const candidates = applications.filter((application) => !isTerminal(application.status)).sort((a, b) => followUpAge(b) - followUpAge(a));
   return <>
     <section className="page-intro"><div><p className="eyebrow">Keep the thread warm</p><h1>A nudge at the right time.</h1><p>Applications become due after 14 quiet days, measured from the last follow-up—or the application date if you have not followed up yet.</p></div><button className="button secondary" onClick={onEnableAlerts}>♩ Enable browser alerts</button></section>
     <section className="followup-grid">{candidates.map((application) => {
       const age = followUpAge(application); const overdue = age >= 14;
-      return <article className={`followup-card ${overdue ? "is-overdue" : ""}`} key={application.id}><div className="followup-top"><span className="company-avatar large">{application.company.slice(0, 1)}</span><span className={`due-chip ${overdue ? "overdue" : "calm"}`}>{overdue ? `${age - 13}d overdue` : `Due in ${14 - age}d`}</span></div><h3>{application.company}</h3><p>{application.position}</p><div className="followup-meta"><span><small>Last touch</small><strong>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Never followed up"}</strong></span><span><small>Status</small><strong>{application.status}</strong></span></div><button onClick={() => onFollowUp(application)}>Log follow-up <span>↗</span></button></article>;
+      return <article className={`followup-card ${overdue ? "is-overdue" : ""}`} key={application.id}><div className="followup-top"><span className="company-avatar large">{application.company.slice(0, 1)}</span><span className={`due-chip ${overdue ? "overdue" : "calm"}`}>{overdue ? `${age - 13}d overdue` : `Due in ${14 - age}d`}</span></div><h3>{application.company}</h3><p>{application.position}</p><div className="followup-meta"><span><small>Last touch</small><strong>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Never followed up"}</strong></span><span><small>Status</small><strong>{statusLabel(application.status)}</strong></span></div><button onClick={() => onFollowUp(application)}>Log follow-up <span>↗</span></button></article>;
     })}</section>
     {!candidates.length && <section className="panel empty-page"><span>✓</span><h2>Inbox zero, job-hunt edition.</h2><p>No active applications need a follow-up.</p></section>}
   </>;
@@ -491,7 +656,7 @@ function ManageRecordsView({ applications, onEdit, onDelete }: { applications: A
         <div className="record-identity"><span className="company-avatar large">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.position}</span></div></div>
         <div className="record-detail"><small>Location</small><strong>{application.city}</strong><span>{application.workMode || "—"}</span></div>
         <div className="record-detail"><small>Applied</small><strong>{formatDate(application.appliedAt)}</strong><span>Updated {formatDate(application.updatedAt)}</span></div>
-        <div className="record-detail"><small>Status</small><strong>{application.status}</strong><span>{application.followUps.length} follow-up{application.followUps.length === 1 ? "" : "s"}</span></div>
+        <div className="record-detail"><small>Status</small><strong>{statusLabel(application.status)}</strong><span>{application.followUps.length} follow-up{application.followUps.length === 1 ? "" : "s"}</span></div>
         <div className="record-actions"><button className="edit-record" onClick={() => onEdit(application)}>✎ <span>Edit</span></button><button className="delete-record" onClick={() => onDelete(application)}>⌫ <span>Delete</span></button></div>
       </article>)}</div>
       {!records.length && <div className="empty-state"><span>⌕</span><h3>No matching records</h3><p>Try a company, position, city, or status.</p></div>}
@@ -523,13 +688,18 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   const [editingApplication, setEditingApplication] = useState<Application | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Application | null>(null);
   const [followUpTarget, setFollowUpTarget] = useState<Application | null>(null);
+  const [detailTarget, setDetailTarget] = useState<Application | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(() => (typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported"));
 
   const showToast = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 3200);
   }, []);
+
+  const companyOptions = useMemo(() => [...new Set(applications.map((application) => application.company).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [applications]);
+  const positionOptions = useMemo(() => [...new Set(applications.map((application) => application.position).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [applications]);
 
   useEffect(() => {
     let alive = true;
@@ -548,11 +718,14 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     return () => { alive = false; };
   }, []);
 
-  const overdue = useMemo(() => applications.filter((application) => !TERMINAL_STATUSES.has(application.status) && followUpAge(application) >= 14).sort((a, b) => followUpAge(b) - followUpAge(a)), [applications]);
-  const filtered = useMemo(() => applications.filter((application) => {
+  const overdue = useMemo(() => applications.filter((application) => !isTerminal(application.status) && followUpAge(application) >= 14).sort((a, b) => followUpAge(b) - followUpAge(a)), [applications]);
+  const sortedApplications = useMemo(() => [...applications].sort((a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime() || a.id.localeCompare(b.id)), [applications]);
+  // Overview must stay independent of whatever is typed into the Applications tab's search/filter.
+  const overviewApplications = useMemo(() => sortedApplications.filter((application) => !isRejected(application.status)), [sortedApplications]);
+  const filtered = useMemo(() => sortedApplications.filter((application) => {
     const matchesQuery = `${application.company} ${application.position} ${application.city}`.toLowerCase().includes(query.toLowerCase());
     return matchesQuery && (statusFilter === "All statuses" || application.status === statusFilter);
-  }).sort((a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime()), [applications, query, statusFilter]);
+  }), [sortedApplications, query, statusFilter]);
 
   useEffect(() => {
     if (!loading && overdue.length && "Notification" in window && Notification.permission === "granted") {
@@ -583,7 +756,10 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     setBusy(true);
     try {
       const changes = { ...payload };
-      if (typeof changes.appliedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(changes.appliedAt)) {
+      if (editingApplication && changes.appliedAt === dateInputValue(editingApplication.appliedAt)) {
+        // Date field wasn't touched — don't overwrite the precisely stored timestamp with a re-derived noon value.
+        delete changes.appliedAt;
+      } else if (typeof changes.appliedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(changes.appliedAt)) {
         changes.appliedAt = new Date(`${changes.appliedAt}T12:00:00`).toISOString();
       }
       if (editingApplication && demoMode) {
@@ -667,6 +843,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   async function enableAlerts() {
     if (!("Notification" in window)) { showToast("Browser alerts are not supported here"); return; }
     const permission = await Notification.requestPermission();
+    setNotificationPermission(permission);
     showToast(permission === "granted" ? "Browser alerts enabled" : "Alerts remain off");
   }
 
@@ -681,8 +858,9 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       <header className="mobile-header"><Brand /><button onClick={openCreateApplication}>＋</button></header>
       <div className="content-wrap">
         {loading ? <section className="loading-page"><span>✦</span><p>Pulling the pipeline together…</p></section> : <>
-          {view === "overview" && <Overview applications={filtered} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} />}
-          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option>{STATUSES.map((status) => <option key={status}>{status}</option>)}</select><span>{filtered.length} results</span></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} /></section></>}
+          {view === "overview" && <Overview applications={overviewApplications} allApplications={applications} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} onOpenMomentum={() => setView("momentum")} showAlertNudge={notificationPermission === "default"} onEnableAlerts={enableAlerts} />}
+          {view === "momentum" && <MomentumView applications={applications} onBack={() => setView("overview")} />}
+          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} /></section></>}
           {view === "map" && <MapView applications={applications} />}
           {view === "companies" && <CompaniesView applications={applications} />}
           {view === "followups" && <FollowUpsView applications={applications} onFollowUp={setFollowUpTarget} onEnableAlerts={enableAlerts} />}
@@ -691,9 +869,10 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       </div>
     </main>
     <nav className="mobile-nav" aria-label="Mobile portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span><small>{item.label.split(" ")[0]}</small>{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav>
-    {applicationModal && <ApplicationModal application={editingApplication} onClose={closeApplicationModal} onSave={saveApplication} busy={busy} />}
+    {applicationModal && <ApplicationModal application={editingApplication} onClose={closeApplicationModal} onSave={saveApplication} busy={busy} companyOptions={companyOptions} positionOptions={positionOptions} />}
     {followUpTarget && <FollowUpModal application={followUpTarget} onClose={() => setFollowUpTarget(null)} onSave={saveFollowUp} busy={busy} />}
     {deleteTarget && <DeleteRecordModal application={deleteTarget} onClose={() => setDeleteTarget(null)} onDelete={deleteApplication} busy={busy} />}
+    {detailTarget && <JobDetailModal application={detailTarget} onClose={() => setDetailTarget(null)} onEdit={() => { const target = detailTarget; setDetailTarget(null); openEditApplication(target); }} />}
     {toast && <div className="toast" role="status"><span>✦</span>{toast}</div>}
   </div>;
 }
