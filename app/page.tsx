@@ -267,6 +267,13 @@ function formatDate(value: string, fallback = "—") {
   return new Intl.DateTimeFormat("en-DE", { day: "2-digit", month: "short", year: "numeric" }).format(date);
 }
 
+function formatDateTime(value: string, fallback = "—") {
+  if (!value) return fallback;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return new Intl.DateTimeFormat("en-DE", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
+}
+
 function dateInputValue(value: string) {
   if (!value) return "";
   const date = new Date(value);
@@ -450,19 +457,21 @@ function StatusSelect({ application, onChange }: { application: Application; onC
   return <select className="status-select" data-status={statusKey(application.status)} value={application.status} onChange={(event) => onChange(application.id, event.target.value)} aria-label={`Status for ${application.company}`}><StatusOptions /></select>;
 }
 
-function ApplicationsTable({ applications, onStatus, onFollowUp, onView }: { applications: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onView: (application: Application) => void }) {
+function ApplicationsTable({ applications, onStatus, onFollowUp, onView, showUpdatedAt = false }: { applications: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onView: (application: Application) => void; showUpdatedAt?: boolean }) {
   return (
     <div className="table-scroll">
       <table className="applications-table">
-        <thead><tr><th>Company / role</th><th>Location</th><th>Applied</th><th>Last touch</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+        <thead><tr><th>Company / role</th><th>Location</th><th>Applied</th><th>Last touch</th>{showUpdatedAt && <th>Last changed</th>}<th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
         <tbody>{applications.map((application) => {
           const age = followUpAge(application);
           const overdue = age >= 14 && !isTerminal(application.status);
+          const changedDays = daysSince(application.updatedAt);
           return <tr key={application.id}>
             <td><button type="button" className="company-cell company-cell-button" onClick={() => onView(application)} aria-label={`View details for ${application.company} · ${application.position}`}><span className="company-avatar">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.position}</span></div></button></td>
             <td><strong className="location-name">{application.city}</strong><span className="cell-subtext">{application.workMode || "—"}</span></td>
             <td><strong>{formatDate(application.appliedAt)}</strong><span className="cell-subtext">{daysSince(application.appliedAt)} days ago</span></td>
             <td><strong className={overdue ? "overdue-text" : ""}>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Not yet"}</strong><span className="cell-subtext">{overdue ? `${age} days · overdue` : `${age} days ago`}</span></td>
+            {showUpdatedAt && <td><strong>{formatDateTime(application.updatedAt)}</strong><span className="cell-subtext">{changedDays === 0 ? "Today" : `${changedDays} day${changedDays === 1 ? "" : "s"} ago`}</span></td>}
             <td><StatusSelect application={application} onChange={onStatus} /></td>
             <td>{!isTerminal(application.status) && <button className="nudge-button" onClick={() => onFollowUp(application)}>↗ <span>Follow up</span></button>}</td>
           </tr>;
@@ -860,7 +869,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         {loading ? <section className="loading-page"><span>✦</span><p>Pulling the pipeline together…</p></section> : <>
           {view === "overview" && <Overview applications={overviewApplications} allApplications={applications} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} onOpenMomentum={() => setView("momentum")} showAlertNudge={notificationPermission === "default"} onEnableAlerts={enableAlerts} />}
           {view === "momentum" && <MomentumView applications={applications} onBack={() => setView("overview")} />}
-          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} /></section></>}
+          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} showUpdatedAt /></section></>}
           {view === "map" && <MapView applications={applications} />}
           {view === "companies" && <CompaniesView applications={applications} />}
           {view === "followups" && <FollowUpsView applications={applications} onFollowUp={setFollowUpTarget} onEnableAlerts={enableAlerts} />}
