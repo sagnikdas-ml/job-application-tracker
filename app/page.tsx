@@ -5,6 +5,7 @@ import Image from "next/image";
 
 type View = "overview" | "applications" | "map" | "companies" | "followups" | "manage" | "momentum";
 type AuthState = "checking" | "locked" | "unlocked";
+type SyncState = "loading" | "syncing" | "live" | "cached" | "demo";
 
 type FollowUp = {
   id: string;
@@ -39,6 +40,26 @@ type ApiResponse = {
   application?: Application;
   applications?: Application[];
 };
+
+const SESSION_CACHE_KEY = "job-tracker-applications-v1";
+
+function readApplicationCache() {
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(SESSION_CACHE_KEY) || "null") as { applications?: Application[] } | null;
+    return Array.isArray(cached?.applications) ? cached.applications : null;
+  } catch {
+    sessionStorage.removeItem(SESSION_CACHE_KEY);
+    return null;
+  }
+}
+
+function writeApplicationCache(applications: Application[]) {
+  try {
+    sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify({ applications, savedAt: Date.now() }));
+  } catch {
+    // The live data still works if private browsing or a storage quota blocks the fast cache.
+  }
+}
 
 // "Rejected" (no stage) is the pre-existing sheet value — old rows keep working with zero Apps Script
 // changes, but are displayed as "Rejected – Application" (a label-only mapping, not a new stored value).
@@ -151,12 +172,44 @@ const CITY_COORDS: Record<string, { lon: number; lat: number }> = {
   potsdam: { lon: 13.0645, lat: 52.3906 }, regensburg: { lon: 12.0956, lat: 49.0134 }, rostock: { lon: 12.0991, lat: 54.0924 },
   saarbrucken: { lon: 6.9969, lat: 49.2402 }, ulm: { lon: 9.9876, lat: 48.4011 }, wolfsburg: { lon: 10.7865, lat: 52.4227 },
   wurzburg: { lon: 9.9534, lat: 49.7913 }, magdeburg: { lon: 11.6276, lat: 52.1205 }, paderborn: { lon: 8.7544, lat: 51.7189 },
+  schwerin: { lon: 11.4075, lat: 53.6355 }, cottbus: { lon: 14.334, lat: 51.7563 },
+  halle: { lon: 11.9688, lat: 51.4969 }, "halle saale": { lon: 11.9688, lat: 51.4969 }, zwickau: { lon: 12.4961, lat: 50.7189 },
+  weimar: { lon: 11.329, lat: 50.9795 }, gera: { lon: 12.076, lat: 50.877 }, dessau: { lon: 12.243, lat: 51.831 },
+  flensburg: { lon: 9.4469, lat: 54.7937 }, neumunster: { lon: 9.984, lat: 54.0729 }, wilhelmshaven: { lon: 8.112, lat: 53.5299 },
+  bremerhaven: { lon: 8.5809, lat: 53.5396 }, gutersloh: { lon: 8.3834, lat: 51.9069 },
+  hamm: { lon: 7.815, lat: 51.6739 }, hagen: { lon: 7.4702, lat: 51.3671 }, herne: { lon: 7.2197, lat: 51.5369 },
+  gelsenkirchen: { lon: 7.1003, lat: 51.5177 }, oberhausen: { lon: 6.8516, lat: 51.4963 }, mulheim: { lon: 6.8845, lat: 51.418 },
+  moers: { lon: 6.6267, lat: 51.4516 }, krefeld: { lon: 6.5657, lat: 51.3388 }, monchengladbach: { lon: 6.4428, lat: 51.1805 },
+  wuppertal: { lon: 7.1508, lat: 51.2562 }, solingen: { lon: 7.0831, lat: 51.1652 }, leverkusen: { lon: 6.9838, lat: 51.0459 },
+  siegen: { lon: 8.0243, lat: 50.8748 }, trier: { lon: 6.6371, lat: 49.7499 }, offenbach: { lon: 8.7761, lat: 50.0956 },
+  wiesbaden: { lon: 8.2398, lat: 50.0782 }, hanau: { lon: 8.928, lat: 50.1264 }, kassel: { lon: 9.4797, lat: 51.3127 },
+  marburg: { lon: 8.7676, lat: 50.8074 }, fulda: { lon: 9.6748, lat: 50.5558 }, landau: { lon: 8.1169, lat: 49.1989 },
+  ludwigshafen: { lon: 8.4353, lat: 49.4774 }, "ludwigshafen am rhein": { lon: 8.4353, lat: 49.4774 }, speyer: { lon: 8.4412, lat: 49.3173 },
+  pforzheim: { lon: 8.6946, lat: 48.8922 }, reutlingen: { lon: 9.2043, lat: 48.4914 }, tubingen: { lon: 9.0576, lat: 48.5216 },
+  konstanz: { lon: 9.1732, lat: 47.6779 }, offenburg: { lon: 7.9498, lat: 48.4735 }, freidrichshafen: { lon: 9.4797, lat: 47.6511 },
+  friedrichshafen: { lon: 9.4797, lat: 47.6511 }, ingolstadt: { lon: 11.4257, lat: 48.7665 }, furth: { lon: 10.9887, lat: 49.4771 },
+  erlangen: { lon: 11.005, lat: 49.5897 }, bamberg: { lon: 10.886, lat: 49.8988 }, bayreuth: { lon: 11.5789, lat: 49.9456 },
+  coburg: { lon: 10.9649, lat: 50.2612 }, rosenheim: { lon: 12.128, lat: 47.8564 }, passau: { lon: 13.4319, lat: 48.5667 },
+  landshut: { lon: 12.15, lat: 48.5442 }, kempten: { lon: 10.3139, lat: 47.7267 }, freising: { lon: 11.748, lat: 48.4029 },
+  "ramstein-miesenbach": { lon: 7.555, lat: 49.4453 },
   amsterdam: { lon: 4.9041, lat: 52.3676 }, brussels: { lon: 4.3517, lat: 50.8503 }, vienna: { lon: 16.3738, lat: 48.2082 },
   wien: { lon: 16.3738, lat: 48.2082 }, paris: { lon: 2.3522, lat: 48.8566 }, madrid: { lon: -3.7038, lat: 40.4168 },
   barcelona: { lon: 2.1734, lat: 41.3851 }, lisbon: { lon: -9.1393, lat: 38.7223 }, rome: { lon: 12.4964, lat: 41.9028 },
   milan: { lon: 9.19, lat: 45.4642 }, zurich: { lon: 8.5417, lat: 47.3769 },
   prague: { lon: 14.4378, lat: 50.0755 }, warsaw: { lon: 21.0122, lat: 52.2297 }, copenhagen: { lon: 12.5683, lat: 55.6761 },
   stockholm: { lon: 18.0686, lat: 59.3293 }, helsinki: { lon: 24.9384, lat: 60.1699 }, dublin: { lon: -6.2603, lat: 53.3498 },
+  cork: { lon: -8.4756, lat: 51.8985 }, galway: { lon: -9.0568, lat: 53.2707 }, limerick: { lon: -8.6305, lat: 52.6638 },
+  waterford: { lon: -7.1119, lat: 52.2593 }, kilkenny: { lon: -7.2523, lat: 52.6541 }, sligo: { lon: -8.4761, lat: 54.2766 },
+  drogheda: { lon: -6.3478, lat: 53.7179 }, dundalk: { lon: -6.405, lat: 54.0009 }, athlone: { lon: -7.9407, lat: 53.4239 },
+  bray: { lon: -6.1111, lat: 53.2028 }, wexford: { lon: -6.457, lat: 52.3369 }, letterkenny: { lon: -7.734, lat: 54.95 },
+  killarney: { lon: -9.5044, lat: 52.0599 }, tralee: { lon: -9.7026, lat: 52.2713 }, ennis: { lon: -8.986, lat: 52.8436 },
+  shannon: { lon: -8.8642, lat: 52.7038 }, navan: { lon: -6.6814, lat: 53.6528 }, naas: { lon: -6.6669, lat: 53.2158 },
+  carlow: { lon: -6.9261, lat: 52.8365 }, mullingar: { lon: -7.3381, lat: 53.5259 }, tullamore: { lon: -7.4889, lat: 53.2739 },
+  castlebar: { lon: -9.3008, lat: 53.8568 }, westport: { lon: -9.5167, lat: 53.8 }, clonmel: { lon: -7.7039, lat: 52.355 },
+  wicklow: { lon: -6.0446, lat: 52.9808 }, greystones: { lon: -6.0639, lat: 53.144 }, swords: { lon: -6.2197, lat: 53.4597 },
+  maynooth: { lon: -6.5939, lat: 53.3813 }, ballina: { lon: -9.1551, lat: 54.1149 }, monaghan: { lon: -6.968, lat: 54.249 },
+  donegal: { lon: -8.11, lat: 54.65 }, longford: { lon: -7.798, lat: 53.727 }, portlaoise: { lon: -7.2998, lat: 53.0344 },
+  newbridge: { lon: -6.802, lat: 53.181 },
   london: { lon: -0.1276, lat: 51.5072 }, budapest: { lon: 19.0402, lat: 47.4979 }, bucharest: { lon: 26.1025, lat: 44.4268 },
   sofia: { lon: 23.3219, lat: 42.6977 }, athens: { lon: 23.7275, lat: 37.9838 }, tallinn: { lon: 24.7536, lat: 59.437 },
   riga: { lon: 24.1052, lat: 56.9496 }, vilnius: { lon: 25.2797, lat: 54.6872 }, ljubljana: { lon: 14.5058, lat: 46.0569 },
@@ -185,14 +238,27 @@ const REJECTED_STATUS_SET = new Set(REJECTED_STATUSES);
 function isRejected(status: string) { return REJECTED_STATUS_SET.has(status); }
 function isTerminal(status: string) { return TERMINAL_STATUSES.has(status); }
 
-const REGIONAL_BOUNDS = { west: -5, east: 24, south: 42.5, north: 58.5 };
+type MapCountry = "germany" | "ireland";
+type MapConfig = {
+  label: string;
+  bounds: { west: number; east: number; south: number; north: number };
+  padding: { x: number; y: number };
+  image: string;
+  imageWidth: number;
+  imageHeight: number;
+};
+
+const MAP_CONFIGS: Record<MapCountry, MapConfig> = {
+  germany: { label: "Germany", bounds: { west: 5.8, east: 15.1, south: 47.2, north: 55.1 }, padding: { x: 2, y: 2.3 }, image: "/germany-map.svg", imageWidth: 900, imageHeight: 780 },
+  ireland: { label: "Ireland", bounds: { west: -10.75, east: -5.35, south: 51.35, north: 55.5 }, padding: { x: 2.5, y: 2 }, image: "/ireland-map.svg", imageWidth: 720, imageHeight: 900 },
+};
 
 function cityKey(value: string) {
   return value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").split(",")[0].replace(/\s+/g, " ");
 }
 
-function isRegionalCoordinate(coords: { lon: number; lat: number }) {
-  return coords.lon >= REGIONAL_BOUNDS.west && coords.lon <= REGIONAL_BOUNDS.east && coords.lat >= REGIONAL_BOUNDS.south && coords.lat <= REGIONAL_BOUNDS.north;
+function isCoordinateInMap(coords: { lon: number; lat: number }, config: MapConfig) {
+  return coords.lon >= config.bounds.west && coords.lon <= config.bounds.east && coords.lat >= config.bounds.south && coords.lat <= config.bounds.north;
 }
 
 // Display-name overrides for CITY_COORDS keys whose accent-stripped spelling isn't a clean title-case of itself.
@@ -203,6 +269,8 @@ const CITY_DISPLAY_OVERRIDES: Record<string, string> = {
   wien: "Wien (Vienna)", "freiburg im breisgau": "Freiburg im Breisgau",
   geneve: "Genève", "den haag": "Den Haag", antwerpen: "Antwerpen", gent: "Gent",
   plzen: "Plzeň", "st gallen": "St. Gallen", ghent: "Ghent",
+  neumunster: "Neumünster", gutersloh: "Gütersloh", mulheim: "Mülheim", monchengladbach: "Mönchengladbach",
+  tubingen: "Tübingen", furth: "Fürth",
 };
 
 function cityDisplayName(key: string) {
@@ -610,6 +678,7 @@ function Overview({ applications, allApplications, overdue, onStatus, onFollowUp
 }
 
 function MapView({ applications }: { applications: Application[] }) {
+  const [country, setCountry] = useState<MapCountry>("germany");
   const locations = useMemo(() => {
     const grouped = new Map<string, { city: string; active: number; total: number; coords?: { lon: number; lat: number } }>();
     applications.forEach((application) => {
@@ -624,22 +693,35 @@ function MapView({ applications }: { applications: Application[] }) {
     });
     return [...grouped.values()].sort((a, b) => b.active - a.active || b.total - a.total);
   }, [applications]);
-  const mapped = locations.filter((location) => location.coords && isRegionalCoordinate(location.coords));
+  const config = MAP_CONFIGS[country];
+  const locationsByCountry = useMemo(() => ({
+    germany: locations.filter((location) => location.coords && isCoordinateInMap(location.coords, MAP_CONFIGS.germany)),
+    ireland: locations.filter((location) => location.coords && isCoordinateInMap(location.coords, MAP_CONFIGS.ireland)),
+  }), [locations]);
+  const mapped = locationsByCountry[country];
   return <>
-    <section className="page-intro map-intro"><div><h1>Map</h1><p>Hover over a city to see active and total applications.</p></div></section>
+    <section className="page-intro map-intro"><div><p className="eyebrow">Germany + Ireland</p><h1>Your search, mapped.</h1><p>Switch countries and hover over a city to see active and total applications.</p></div></section>
     <section className="map-layout">
       <article className="panel map-panel">
-        <div className="map-stage regional-map-stage">
-          <Image className="regional-map" src="https://upload.wikimedia.org/wikipedia/commons/7/7b/Germany_map_with_bordering_Countries.png" alt="Germany and its bordering countries" width={1319} height={1300} unoptimized />
-          {mapped.map((location) => {
-            const coords = location.coords!;
-            const left = 8 + ((coords.lon - REGIONAL_BOUNDS.west) / (REGIONAL_BOUNDS.east - REGIONAL_BOUNDS.west)) * 84;
-            const top = 8 + (1 - (coords.lat - REGIONAL_BOUNDS.south) / (REGIONAL_BOUNDS.north - REGIONAL_BOUNDS.south)) * 84;
-            const markerSize = 34 + Math.min(location.total, 5) * 6;
-            return <button className="map-marker" style={{ left: `${left}%`, top: `${top}%`, width: `${markerSize}px`, height: `${markerSize}px` }} key={location.city} aria-label={`${location.city}: ${location.active} active, ${location.total} total applications`}><b>{location.active}</b><span><strong>{location.city}</strong><small>{location.active} active / {location.total} total</small></span></button>;
-          })}
+        <div className="country-map-switcher" role="tablist" aria-label="Choose a country map">
+          {(Object.keys(MAP_CONFIGS) as MapCountry[]).map((mapCountry) => <button type="button" role="tab" aria-selected={country === mapCountry} className={country === mapCountry ? "active" : ""} onClick={() => setCountry(mapCountry)} key={mapCountry}>
+            <span>{mapCountry === "germany" ? "DE" : "IE"}</span><strong>{MAP_CONFIGS[mapCountry].label}</strong><small>{locationsByCountry[mapCountry].length} {locationsByCountry[mapCountry].length === 1 ? "city" : "cities"}</small>
+          </button>)}
         </div>
-        <a className="map-credit" href="https://commons.wikimedia.org/wiki/File:Germany_map_with_bordering_Countries.png" target="_blank" rel="noreferrer">Germany and bordering countries · Wikimedia Commons</a>
+        <div className="map-stage country-map-stage" role="tabpanel" aria-label={`${config.label} application map`}>
+          <div className={`country-map-canvas ${country}`} style={{ aspectRatio: `${config.imageWidth} / ${config.imageHeight}` }}>
+            <Image className="country-map" src={config.image} alt={`Outline map of ${config.label}`} width={config.imageWidth} height={config.imageHeight} priority />
+            {mapped.map((location) => {
+              const coords = location.coords!;
+              const left = config.padding.x + ((coords.lon - config.bounds.west) / (config.bounds.east - config.bounds.west)) * (100 - config.padding.x * 2);
+              const top = config.padding.y + (1 - (coords.lat - config.bounds.south) / (config.bounds.north - config.bounds.south)) * (100 - config.padding.y * 2);
+              const markerSize = 30 + Math.min(location.total, 5) * 5;
+              return <button className="map-marker" style={{ left: `${left}%`, top: `${top}%`, width: `${markerSize}px`, height: `${markerSize}px` }} key={location.city} aria-label={`${location.city}: ${location.active} active, ${location.total} total applications`}><b>{location.active}</b><span><strong>{location.city}</strong><small>{location.active} active / {location.total} total</small></span></button>;
+            })}
+            {!mapped.length && <div className="map-empty"><span>⌖</span><strong>No {config.label} applications yet</strong><small>Your first mapped city will appear here.</small></div>}
+          </div>
+        </div>
+        <div className="map-meta"><span>{mapped.length} mapped {mapped.length === 1 ? "city" : "cities"} in {config.label}</span><a className="map-credit" href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Boundary data · Natural Earth</a></div>
       </article>
     </section>
   </>;
@@ -723,10 +805,22 @@ function DeleteRecordModal({ application, onClose, onDelete, busy }: { applicati
   </div>;
 }
 
+function LoadingProgress({ progress, label }: { progress: number; label: string }) {
+  return <section className="loading-page" aria-live="polite" aria-busy="true">
+    <div className="loading-orbit"><span>✦</span></div>
+    <strong>{progress}%</strong>
+    <p>{label}</p>
+    <div className="loading-track" aria-label={`${progress}% loaded`}><i style={{ width: `${progress}%` }} /></div>
+  </section>;
+}
+
 function Portal({ onLogout }: { onLogout: () => void }) {
   const [view, setView] = useState<View>("overview");
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingProgress, setLoadingProgress] = useState(10);
+  const [loadingLabel, setLoadingLabel] = useState("Opening workspace");
+  const [syncState, setSyncState] = useState<SyncState>("loading");
   const [demoMode, setDemoMode] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
@@ -750,19 +844,59 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     let alive = true;
     (async () => {
+      setLoadingProgress(25);
+      setLoadingLabel("Checking saved data");
+      const cached = readApplicationCache();
+      if (cached && alive) {
+        setApplications(cached);
+        setLoadingProgress(100);
+        setLoading(false);
+        setSyncState("syncing");
+      } else {
+        setLoadingProgress(40);
+        setLoadingLabel("Connecting to Google Sheets");
+      }
       try {
         const response = await fetch("/api/jobs", { cache: "no-store" });
-        const data = await response.json() as ApiResponse;
+        if (alive && !cached) {
+          setLoadingProgress(80);
+          setLoadingLabel("Downloading applications");
+        }
+        const responseText = await response.text();
+        if (alive && !cached) {
+          setLoadingProgress(92);
+          setLoadingLabel("Preparing your dashboard");
+        }
+        const data = JSON.parse(responseText) as ApiResponse;
         if (!response.ok) throw new Error(data.error || "Storage unavailable");
-        if (alive) setApplications(data.applications || []);
+        if (alive) {
+          const nextApplications = data.applications || [];
+          setApplications(nextApplications);
+          writeApplicationCache(nextApplications);
+          setDemoMode(false);
+          setSyncState(response.headers.get("X-Data-Source") === "stale-cache" ? "cached" : "live");
+          setLoadingProgress(100);
+        }
       } catch {
-        if (alive) { setApplications(DEMO_APPLICATIONS); setDemoMode(true); }
+        if (alive && cached) {
+          setSyncState("cached");
+          showToast("Sheets is taking a break · showing your last synced data");
+        } else if (alive) {
+          setApplications(DEMO_APPLICATIONS);
+          setDemoMode(true);
+          setSyncState("demo");
+          setLoadingProgress(100);
+        }
       } finally {
         if (alive) setLoading(false);
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [showToast]);
+
+  useEffect(() => {
+    if (!loading && (syncState === "live" || syncState === "cached")) writeApplicationCache(applications);
+  }, [applications, loading, syncState]);
 
   const overdue = useMemo(() => applications.filter((application) => !isTerminal(application.status) && followUpAge(application) >= 14).sort((a, b) => followUpAge(b) - followUpAge(a)), [applications]);
   const sortedApplications = useMemo(() => [...applications].sort((a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime() || a.id.localeCompare(b.id)), [applications]);
@@ -895,15 +1029,16 @@ function Portal({ onLogout }: { onLogout: () => void }) {
 
   async function logout() {
     await fetch("/api/auth", { method: "DELETE" });
+    sessionStorage.removeItem(SESSION_CACHE_KEY);
     onLogout();
   }
 
   return <div className="portal" id="top">
-    <aside className="sidebar"><Brand /><div className="sidebar-copy"><p className="eyebrow">Job command centre</p><h2>Make the next move count.</h2></div><nav aria-label="Portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label}{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="sheet-status"><i className={demoMode ? "demo" : "live"} /><div><strong>{demoMode ? "Preview data" : "Google Sheets live"}</strong><span>{demoMode ? "Connect the script to sync" : "Changes save automatically"}</span></div></div><button className="logout-button" onClick={logout}>↙ Lock portal</button></div></aside>
+    <aside className="sidebar"><Brand /><div className="sidebar-copy"><p className="eyebrow">Job command centre</p><h2>Make the next move count.</h2></div><nav aria-label="Portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label}{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="sheet-status"><i className={syncState === "live" ? "live" : syncState === "syncing" ? "syncing" : "demo"} /><div><strong>{syncState === "live" ? "Google Sheets live" : syncState === "syncing" ? "Refreshing Sheets…" : syncState === "cached" ? "Last synced data" : "Preview data"}</strong><span>{syncState === "live" ? "Changes save automatically" : syncState === "syncing" ? "Dashboard is ready" : syncState === "cached" ? "Will retry on next visit" : "Connect the script to sync"}</span></div></div><button className="logout-button" onClick={logout}>↙ Lock portal</button></div></aside>
     <main className="main-content">
       <header className="mobile-header"><Brand /><button onClick={openCreateApplication}>＋</button></header>
       <div className="content-wrap">
-        {loading ? <section className="loading-page"><span>✦</span><p>Pulling the pipeline together…</p></section> : <>
+        {loading ? <LoadingProgress progress={loadingProgress} label={loadingLabel} /> : <>
           {view === "overview" && <Overview applications={overviewApplications} allApplications={applications} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} onOpenMomentum={() => setView("momentum")} showAlertNudge={notificationPermission === "default"} onEnableAlerts={enableAlerts} />}
           {view === "momentum" && <MomentumView applications={applications} onBack={() => setView("overview")} />}
           {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} showUpdatedAt /></section></>}

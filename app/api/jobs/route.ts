@@ -4,39 +4,66 @@ export const dynamic = "force-dynamic";
 
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHpFp28rOzpnAzj1ekaFcXlnK3ueNXnz9mTQZ-sj4OJvIpRQcZ_1N_fVijKSSJOKC8qA/exec";
 const APPS_SCRIPT_TOKEN = "***REMOVED***";
+const UPSTREAM_TIMEOUT_MS = 10_000;
+const LIST_CACHE_MS = 45_000;
+const STALE_CACHE_MS = 30 * 60_000;
 
-async function callAppsScript(payload: Record<string, unknown>) {
-  let upstream: Response;
-  try {
-    upstream = await fetch(APPS_SCRIPT_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
-      body: JSON.stringify({ ...payload, token: APPS_SCRIPT_TOKEN }),
-      redirect: "follow",
-      cache: "no-store",
-    });
-  } catch {
-    return Response.json({ error: "Could not reach Google Apps Script." }, { status: 502 });
-  }
+type UpstreamResult = { data: Record<string, unknown>; status: number };
+type ListCache = { result: UpstreamResult; storedAt: number };
 
-  const text = await upstream.text();
-  try {
-    const data = JSON.parse(text);
-    return Response.json(data, {
-      status: upstream.ok && data.ok !== false ? 200 : 502,
-      headers: { "Cache-Control": "no-store" },
-    });
-  } catch {
-    return Response.json(
-      { error: "Google Apps Script returned an unexpected response. Confirm the web app is deployed for anyone." },
-      { status: 502 },
-    );
+let listCache: ListCache | null = null;
+let pendingList: Promise<UpstreamResult> | null = null;
+
+async function callAppsScript(payload: Record<string, unknown>, retryOnce = false): Promise<UpstreamResult> {
+  const attempts = retryOnce ? 2 : 1;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      const upstream = await fetch(APPS_SCRIPT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ ...payload, token: APPS_SCRIPT_TOKEN }),
+        redirect: "follow",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const text = await upstream.text();
+      const data = JSON.parse(text) as Record<string, unknown>;
+      return { data, status: upstream.ok && data.ok !== false ? 200 : 502 };
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  throw lastError;
+}
+
+function resultResponse(result: UpstreamResult, source = "google-sheets") {
+  return Response.json(result.data, {
+    status: result.status,
+    headers: { "Cache-Control": "private, no-store", "X-Data-Source": source },
+  });
 }
 
 export async function GET(request: Request) {
   if (!(await isAuthorized(request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  return callAppsScript({ action: "list" });
+  const now = Date.now();
+  if (listCache && now - listCache.storedAt < LIST_CACHE_MS) return resultResponse(listCache.result, "memory-cache");
+
+  try {
+    pendingList ||= callAppsScript({ action: "list" }, true);
+    const result = await pendingList;
+    if (result.status === 200) listCache = { result, storedAt: Date.now() };
+    return resultResponse(result);
+  } catch {
+    if (listCache && now - listCache.storedAt < STALE_CACHE_MS) return resultResponse(listCache.result, "stale-cache");
+    return Response.json({ error: "Google Sheets did not respond in time. Please try again." }, { status: 504, headers: { "Cache-Control": "no-store" } });
+  } finally {
+    pendingList = null;
+  }
 }
 
 export async function POST(request: Request) {
@@ -51,5 +78,11 @@ export async function POST(request: Request) {
   if (!allowed.has(String(body.action || ""))) {
     return Response.json({ error: "Unsupported action" }, { status: 400 });
   }
-  return callAppsScript(body);
+  try {
+    const result = await callAppsScript(body);
+    if (result.status === 200) listCache = null;
+    return resultResponse(result);
+  } catch {
+    return Response.json({ error: "Could not reach Google Apps Script." }, { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
 }
