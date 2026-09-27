@@ -8,7 +8,7 @@ A private, Cloudflare Worker-compatible job application portal styled to match t
 - An application timestamp created automatically by Google Apps Script
 - Status changes from Applied through interview stages, offer/selected, rejected, or withdrawn
 - Follow-up history, last follow-up date, and the next 14-day follow-up date
-- Applications by German city on a map and totals per company
+- Applications by German and Irish city on switchable country maps, plus totals per company
 - In-app and browser reminders after 14 quiet days
 - Optional daily reminder emails from Apps Script
 
