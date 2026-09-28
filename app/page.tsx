@@ -1,9 +1,9 @@
 "use client";
 
-import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 
-type View = "overview" | "applications" | "map" | "companies" | "followups" | "manage" | "momentum";
+type View = "overview" | "applications" | "map" | "companies" | "followups" | "momentum";
 type AuthState = "checking" | "locked" | "unlocked";
 type SyncState = "loading" | "syncing" | "live" | "cached" | "demo";
 
@@ -108,7 +108,6 @@ const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "map", label: "Map", icon: "⌖" },
   { id: "companies", label: "Companies", icon: "◫" },
   { id: "followups", label: "Follow-ups", icon: "↗" },
-  { id: "manage", label: "Manage records", icon: "✎" },
 ];
 
 const DEMO_APPLICATIONS: Application[] = [
@@ -563,11 +562,11 @@ function StatusSelect({ application, onChange }: { application: Application; onC
   return <select className="status-select" data-status={statusKey(application.status)} value={application.status} onChange={(event) => onChange(application.id, event.target.value)} aria-label={`Status for ${application.company}`}><StatusOptions /></select>;
 }
 
-function ApplicationsTable({ applications, onStatus, onFollowUp, onView, showUpdatedAt = false }: { applications: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onView: (application: Application) => void; showUpdatedAt?: boolean }) {
+function ApplicationsTable({ applications, onStatus, onFollowUp, onView, onEdit, onDelete, showUpdatedAt = false }: { applications: Application[]; onStatus: (id: string, status: string) => void; onFollowUp: (application: Application) => void; onView: (application: Application) => void; onEdit?: (application: Application) => void; onDelete?: (application: Application) => void; showUpdatedAt?: boolean }) {
   return (
     <div className="table-scroll">
       <table className="applications-table">
-        <thead><tr><th>Company / role</th><th>Location</th><th>Applied</th><th>Last touch</th>{showUpdatedAt && <th>Last changed</th>}<th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+        <thead><tr><th>Company / role</th><th>Location</th><th>Applied</th><th>Last touch</th>{showUpdatedAt && <th>Last changed</th>}<th>Status</th><th>Actions</th></tr></thead>
         <tbody>{applications.map((application) => {
           const age = followUpAge(application);
           const overdue = age >= 14 && !isTerminal(application.status);
@@ -579,7 +578,11 @@ function ApplicationsTable({ applications, onStatus, onFollowUp, onView, showUpd
             <td><strong className={overdue ? "overdue-text" : ""}>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Not yet"}</strong><span className="cell-subtext">{overdue ? `${age} days · overdue` : `${age} days ago`}</span></td>
             {showUpdatedAt && <td><strong>{formatDateTime(application.updatedAt)}</strong><span className="cell-subtext">{changedDays === 0 ? "Today" : `${changedDays} day${changedDays === 1 ? "" : "s"} ago`}</span></td>}
             <td><StatusSelect application={application} onChange={onStatus} /></td>
-            <td>{!isTerminal(application.status) && <button className="nudge-button" onClick={() => onFollowUp(application)}>↗ <span>Follow up</span></button>}</td>
+            <td><div className="application-actions">
+              {!isTerminal(application.status) && <button className="nudge-button" type="button" onClick={() => onFollowUp(application)}>↗ <span>Follow up</span></button>}
+              {onEdit && <button className="edit-record" type="button" onClick={() => onEdit(application)} aria-label={`Edit ${application.company} · ${application.position}`}>✎ <span>Edit</span></button>}
+              {onDelete && <button className="delete-record" type="button" onClick={() => onDelete(application)} aria-label={`Delete ${application.company} · ${application.position}`}>⌫ <span>Delete</span></button>}
+            </div></td>
           </tr>;
         })}</tbody>
       </table>
@@ -772,26 +775,6 @@ function FollowUpsView({ applications, onFollowUp, onEnableAlerts }: { applicati
   </>;
 }
 
-function ManageRecordsView({ applications, onEdit, onDelete }: { applications: Application[]; onEdit: (application: Application) => void; onDelete: (application: Application) => void }) {
-  const [manageQuery, setManageQuery] = useState("");
-  const records = applications.filter((application) => `${application.company} ${application.position} ${application.city} ${application.status}`.toLowerCase().includes(manageQuery.toLowerCase()));
-
-  return <>
-    <section className="page-intro"><div><p className="eyebrow">Record maintenance</p><h1>Change it. Clean it up.</h1><p>Edit every stored detail or remove a record from the portal. Deleted records are archived in Google Sheets so an accidental click remains recoverable.</p></div></section>
-    <section className="panel manage-panel">
-      <div className="manage-toolbar"><label className="search-field"><span>⌕</span><input value={manageQuery} onChange={(event) => setManageQuery(event.target.value)} placeholder="Find a record to manage…" /></label><span>{records.length} {records.length === 1 ? "record" : "records"}</span></div>
-      <div className="record-list">{records.map((application) => <article className="record-row" key={application.id}>
-        <div className="record-identity"><span className="company-avatar large">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.position}</span></div></div>
-        <div className="record-detail"><small>Location</small><strong>{application.city}</strong><span>{application.workMode || "—"}</span></div>
-        <div className="record-detail"><small>Applied</small><strong>{formatDate(application.appliedAt)}</strong><span>Updated {formatDate(application.updatedAt)}</span></div>
-        <div className="record-detail"><small>Status</small><strong>{statusLabel(application.status)}</strong><span>{application.followUps.length} follow-up{application.followUps.length === 1 ? "" : "s"}</span></div>
-        <div className="record-actions"><button className="edit-record" onClick={() => onEdit(application)}>✎ <span>Edit</span></button><button className="delete-record" onClick={() => onDelete(application)}>⌫ <span>Delete</span></button></div>
-      </article>)}</div>
-      {!records.length && <div className="empty-state"><span>⌕</span><h3>No matching records</h3><p>Try a company, position, city, or status.</p></div>}
-    </section>
-  </>;
-}
-
 function DeleteRecordModal({ application, onClose, onDelete, busy }: { application: Application; onClose: () => void; onDelete: () => Promise<void>; busy: boolean }) {
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <section className="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-record-title" aria-describedby="delete-record-description">
@@ -831,6 +814,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   const [detailTarget, setDetailTarget] = useState<Application | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
+  const dataRevision = useRef(0);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(() => (typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported"));
 
   const showToast = useCallback((message: string) => {
@@ -843,6 +827,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
 
   useEffect(() => {
     let alive = true;
+    const requestedRevision = dataRevision.current;
     (async () => {
       setLoadingProgress(25);
       setLoadingLabel("Checking saved data");
@@ -869,7 +854,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         }
         const data = JSON.parse(responseText) as ApiResponse;
         if (!response.ok) throw new Error(data.error || "Storage unavailable");
-        if (alive) {
+        if (alive && dataRevision.current === requestedRevision) {
           const nextApplications = data.applications || [];
           setApplications(nextApplications);
           writeApplicationCache(nextApplications);
@@ -878,10 +863,10 @@ function Portal({ onLogout }: { onLogout: () => void }) {
           setLoadingProgress(100);
         }
       } catch {
-        if (alive && cached) {
+        if (alive && dataRevision.current === requestedRevision && cached) {
           setSyncState("cached");
           showToast("Sheets is taking a break · showing your last synced data");
-        } else if (alive) {
+        } else if (alive && dataRevision.current === requestedRevision) {
           setApplications(DEMO_APPLICATIONS);
           setDemoMode(true);
           setSyncState("demo");
@@ -1009,10 +994,12 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     const target = deleteTarget;
     try {
       if (!demoMode) {
-        const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "archive", id: target.id }) });
+        const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", id: target.id, changes: { archived: true } }) });
         const data = await response.json() as ApiResponse;
         if (!response.ok) throw new Error(data.error || "Could not delete record");
+        if (data.application?.id !== target.id) throw new Error("Google Apps Script did not confirm the deleted record. Refresh to check its status.");
       }
+      dataRevision.current += 1;
       setApplications((current) => current.filter((application) => application.id !== target.id));
       setDeleteTarget(null);
       showToast(demoMode ? "Record removed from this preview" : "Record deleted from portal · archived in Google Sheets");
@@ -1041,11 +1028,10 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         {loading ? <LoadingProgress progress={loadingProgress} label={loadingLabel} /> : <>
           {view === "overview" && <Overview applications={overviewApplications} allApplications={applications} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} onOpenMomentum={() => setView("momentum")} showAlertNudge={notificationPermission === "default"} onEnableAlerts={enableAlerts} />}
           {view === "momentum" && <MomentumView applications={applications} onBack={() => setView("overview")} />}
-          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, update a status, or log a follow-up without losing your flow.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} showUpdatedAt /></section></>}
+          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, edit, delete, update a status, or log a follow-up here.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onEdit={openEditApplication} onDelete={setDeleteTarget} showUpdatedAt /></section></>}
           {view === "map" && <MapView applications={applications} />}
           {view === "companies" && <CompaniesView applications={applications} />}
           {view === "followups" && <FollowUpsView applications={applications} onFollowUp={setFollowUpTarget} onEnableAlerts={enableAlerts} />}
-          {view === "manage" && <ManageRecordsView applications={applications} onEdit={openEditApplication} onDelete={setDeleteTarget} />}
         </>}
       </div>
     </main>

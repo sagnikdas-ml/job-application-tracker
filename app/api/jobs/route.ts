@@ -4,7 +4,8 @@ export const dynamic = "force-dynamic";
 
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHpFp28rOzpnAzj1ekaFcXlnK3ueNXnz9mTQZ-sj4OJvIpRQcZ_1N_fVijKSSJOKC8qA/exec";
 const APPS_SCRIPT_TOKEN = "***REMOVED***";
-const UPSTREAM_TIMEOUT_MS = 10_000;
+const UPSTREAM_READ_TIMEOUT_MS = 10_000;
+const UPSTREAM_WRITE_TIMEOUT_MS = 30_000;
 const LIST_CACHE_MS = 45_000;
 const STALE_CACHE_MS = 30 * 60_000;
 
@@ -13,13 +14,14 @@ type ListCache = { result: UpstreamResult; storedAt: number };
 
 let listCache: ListCache | null = null;
 let pendingList: Promise<UpstreamResult> | null = null;
+let listGeneration = 0;
 
-async function callAppsScript(payload: Record<string, unknown>, retryOnce = false): Promise<UpstreamResult> {
+async function callAppsScript(payload: Record<string, unknown>, retryOnce = false, timeoutMs = UPSTREAM_READ_TIMEOUT_MS): Promise<UpstreamResult> {
   const attempts = retryOnce ? 2 : 1;
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const upstream = await fetch(APPS_SCRIPT_URL, {
         method: "POST",
@@ -53,16 +55,19 @@ export async function GET(request: Request) {
   const now = Date.now();
   if (listCache && now - listCache.storedAt < LIST_CACHE_MS) return resultResponse(listCache.result, "memory-cache");
 
+  let listPromise: Promise<UpstreamResult> | null = null;
   try {
-    pendingList ||= callAppsScript({ action: "list" }, true);
-    const result = await pendingList;
+    const generation = listGeneration;
+    listPromise = pendingList ||= callAppsScript({ action: "list" }, true);
+    const result = await listPromise;
+    if (generation !== listGeneration) return GET(request);
     if (result.status === 200) listCache = { result, storedAt: Date.now() };
     return resultResponse(result);
   } catch {
     if (listCache && now - listCache.storedAt < STALE_CACHE_MS) return resultResponse(listCache.result, "stale-cache");
     return Response.json({ error: "Google Sheets did not respond in time. Please try again." }, { status: 504, headers: { "Cache-Control": "no-store" } });
   } finally {
-    pendingList = null;
+    if (pendingList === listPromise) pendingList = null;
   }
 }
 
@@ -79,10 +84,16 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unsupported action" }, { status: 400 });
   }
   try {
-    const result = await callAppsScript(body);
-    if (result.status === 200) listCache = null;
+    const archiveUpdate = body.action === "update" && typeof body.changes === "object" && body.changes !== null && (body.changes as Record<string, unknown>).archived === true;
+    const result = await callAppsScript(body, archiveUpdate, UPSTREAM_WRITE_TIMEOUT_MS);
+    if (result.status === 200) {
+      listGeneration += 1;
+      listCache = null;
+      pendingList = null;
+    }
     return resultResponse(result);
-  } catch {
-    return Response.json({ error: "Could not reach Google Apps Script." }, { status: 502, headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "AbortError";
+    return Response.json({ error: timedOut ? "Google Apps Script timed out while saving. Refresh to check whether the change was saved." : "Could not reach Google Apps Script." }, { status: timedOut ? 504 : 502, headers: { "Cache-Control": "no-store" } });
   }
 }
