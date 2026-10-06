@@ -1,7 +1,9 @@
 "use client";
 
-import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import CompaniesView from "./companies-view";
+import { catalogMatch, normalizeCompanyName } from "../lib/company-catalog";
 
 type View = "overview" | "applications" | "map" | "companies" | "followups" | "momentum";
 type AuthState = "checking" | "locked" | "unlocked";
@@ -278,21 +280,6 @@ function cityDisplayName(key: string) {
 
 const CITY_SUGGESTIONS = Object.keys(CITY_COORDS).map(cityDisplayName).sort((a, b) => a.localeCompare(b));
 
-type CompanySummary = { name: string; total: number; active: number; latest: string };
-
-function getCompanyStats(applications: Application[]) {
-  const grouped = new Map<string, CompanySummary>();
-  applications.forEach((application) => {
-    const key = application.company.trim().toLowerCase();
-    const current = grouped.get(key) || { name: application.company, total: 0, active: 0, latest: application.appliedAt };
-    current.total += 1;
-    if (!isTerminal(application.status)) current.active += 1;
-    if (new Date(application.appliedAt) > new Date(current.latest)) current.latest = application.appliedAt;
-    grouped.set(key, current);
-  });
-  return [...grouped.values()].sort((a, b) => b.active - a.active || b.total - a.total || a.name.localeCompare(b.name));
-}
-
 function startOfDay(ms: number) {
   const date = new Date(ms);
   date.setHours(0, 0, 0, 0);
@@ -461,7 +448,7 @@ function StatusOptions() {
   ))}</>;
 }
 
-function ApplicationModal({ application, onClose, onSave, busy, companyOptions, positionOptions }: { application?: Application | null; onClose: () => void; onSave: (application: Partial<Application>) => Promise<void>; busy: boolean; companyOptions: string[]; positionOptions: string[] }) {
+function ApplicationModal({ application, defaultCompany, onClose, onSave, busy, companyOptions, positionOptions }: { application?: Application | null; defaultCompany?: string; onClose: () => void; onSave: (application: Partial<Application>) => Promise<void>; busy: boolean; companyOptions: string[]; positionOptions: string[] }) {
   const editing = Boolean(application);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -475,7 +462,7 @@ function ApplicationModal({ application, onClose, onSave, busy, companyOptions, 
         <div className="modal-head"><div><p className="eyebrow">{editing ? "Record maintenance" : "A fresh possibility"}</p><h2 id="new-application-title">{editing ? "Edit application" : "Add an application"}</h2>{editing && <p>{application!.company} · applied {formatDate(application!.appliedAt)}</p>}</div><button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button></div>
         <form onSubmit={submit}>
           <div className="form-grid">
-            <label><span>Company name *</span><input name="company" list="company-suggestions" defaultValue={application?.company || ""} placeholder="e.g. Siemens" required autoFocus /></label>
+            <label><span>Company name *</span><input name="company" list="company-suggestions" defaultValue={application?.company || defaultCompany || ""} placeholder="e.g. Siemens" required autoFocus /></label>
             <label><span>Position name *</span><input name="position" list="role-suggestions" defaultValue={application?.position || ""} placeholder="e.g. AI Engineer" required /></label>
             <label><span>City *</span><input name="city" list="city-suggestions" defaultValue={application?.city || ""} placeholder="e.g. Nuremberg" required /></label>
             <label><span>Work mode</span><select name="workMode" defaultValue={application?.workMode || "Hybrid"}><option>Hybrid</option><option>On-site</option><option>Remote</option></select></label>
@@ -730,39 +717,6 @@ function MapView({ applications }: { applications: Application[] }) {
   </>;
 }
 
-function CompaniesView({ applications }: { applications: Application[] }) {
-  const companies = useMemo(() => getCompanyStats(applications), [applications]);
-  const [selectedName, setSelectedName] = useState<string | null>(null);
-  const selected = companies.find((company) => company.name === selectedName) || null;
-  const maxActive = Math.max(...companies.map((company) => company.active), 1);
-  return <>
-    <section className="page-intro"><div><p className="eyebrow">Company signals</p><h1>Who has your attention?</h1><p>See where you are concentrating your search and where the conversations remain active.</p></div></section>
-    <section className="panel companies-panel word-cloud-panel">
-      <div className="panel-head"><div><p className="eyebrow">Active application cloud</p><h2>{companies.length} companies in the mix</h2></div><span className="cloud-hint">Select a company for the full count</span></div>
-      {companies.length ? <div className="company-word-cloud" aria-label="Companies sized by their number of open applications">
-        {companies.map((company, index) => {
-          const scale = company.active / maxActive;
-          const fontSize = 18 + scale * 42;
-          return <button
-            key={company.name}
-            className={selectedName === company.name ? "selected" : ""}
-            style={{ fontSize: `${fontSize}px`, "--word-delay": `${(index % 8) * -0.42}s` } as CSSProperties}
-            onClick={() => setSelectedName(company.name)}
-            aria-pressed={selectedName === company.name}
-            aria-label={`${company.name}, ${company.active} open applications`}
-          >{company.name}</button>;
-        })}
-      </div> : <div className="empty-state"><span>◫</span><h3>No companies yet</h3><p>Add an application to start the cloud.</p></div>}
-      {selected && <aside className="company-cloud-detail" aria-live="polite">
-        <div><span className="company-avatar large">{selected.name.slice(0, 1).toUpperCase()}</span><div><small>Selected company</small><strong>{selected.name}</strong></div></div>
-        <dl><div><dt>Open applications</dt><dd>{selected.active}</dd></div><div><dt>Total applications</dt><dd>{selected.total}</dd></div></dl>
-        <p>Total includes rejected, withdrawn, and selected applications.</p>
-        <button className="icon-button" onClick={() => setSelectedName(null)} aria-label="Close company details">×</button>
-      </aside>}
-    </section>
-  </>;
-}
-
 function FollowUpsView({ applications, onFollowUp, onEnableAlerts }: { applications: Application[]; onFollowUp: (application: Application) => void; onEnableAlerts: () => void }) {
   const candidates = applications.filter((application) => !isTerminal(application.status)).sort((a, b) => followUpAge(b) - followUpAge(a));
   return <>
@@ -808,6 +762,8 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [applicationModal, setApplicationModal] = useState(false);
+  const [draftCompany, setDraftCompany] = useState("");
+  const [companyCelebration, setCompanyCelebration] = useState<{ name: string; token: number } | null>(null);
   const [editingApplication, setEditingApplication] = useState<Application | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Application | null>(null);
   const [followUpTarget, setFollowUpTarget] = useState<Application | null>(null);
@@ -904,6 +860,13 @@ function Portal({ onLogout }: { onLogout: () => void }) {
 
   function openCreateApplication() {
     setEditingApplication(null);
+    setDraftCompany("");
+    setApplicationModal(true);
+  }
+
+  function openCompanyApplication(company: string) {
+    setEditingApplication(null);
+    setDraftCompany(company);
     setApplicationModal(true);
   }
 
@@ -915,11 +878,15 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   function closeApplicationModal() {
     setApplicationModal(false);
     setEditingApplication(null);
+    setDraftCompany("");
   }
 
   async function saveApplication(payload: Partial<Application>) {
     setBusy(true);
     try {
+      const companyName = String(payload.company || "").trim();
+      const newCompanyKey = catalogMatch(companyName)?.name || normalizeCompanyName(companyName);
+      const firstAtCompany = !editingApplication && companyName && !applications.some((application) => (catalogMatch(application.company)?.name || normalizeCompanyName(application.company)) === newCompanyKey);
       const changes = { ...payload };
       if (editingApplication && changes.appliedAt === dateInputValue(editingApplication.appliedAt)) {
         // Date field wasn't touched — don't overwrite the precisely stored timestamp with a re-derived noon value.
@@ -949,6 +916,10 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       }
       const wasEditing = Boolean(editingApplication);
       closeApplicationModal();
+      if (firstAtCompany) {
+        setCompanyCelebration({ name: companyName, token: Date.now() });
+        setView("companies");
+      }
       showToast(wasEditing ? (demoMode ? "Record updated in this preview" : "Record updated in Google Sheets") : (demoMode ? "Added to this preview · connect Sheets for durable saving" : "Application saved to Google Sheets"));
     } catch (error) { showToast(error instanceof Error ? error.message : "Could not save the application"); }
     finally { setBusy(false); }
@@ -1030,13 +1001,13 @@ function Portal({ onLogout }: { onLogout: () => void }) {
           {view === "momentum" && <MomentumView applications={applications} onBack={() => setView("overview")} />}
           {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, edit, delete, update a status, or log a follow-up here.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onEdit={openEditApplication} onDelete={setDeleteTarget} showUpdatedAt /></section></>}
           {view === "map" && <MapView applications={applications} />}
-          {view === "companies" && <CompaniesView applications={applications} />}
+          {view === "companies" && <CompaniesView applications={applications} onApply={openCompanyApplication} celebration={companyCelebration} onCelebrationDone={() => setCompanyCelebration(null)} demoMode={demoMode} />}
           {view === "followups" && <FollowUpsView applications={applications} onFollowUp={setFollowUpTarget} onEnableAlerts={enableAlerts} />}
         </>}
       </div>
     </main>
     <nav className="mobile-nav" aria-label="Mobile portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span><small>{item.label.split(" ")[0]}</small>{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav>
-    {applicationModal && <ApplicationModal application={editingApplication} onClose={closeApplicationModal} onSave={saveApplication} busy={busy} companyOptions={companyOptions} positionOptions={positionOptions} />}
+    {applicationModal && <ApplicationModal application={editingApplication} defaultCompany={draftCompany} onClose={closeApplicationModal} onSave={saveApplication} busy={busy} companyOptions={companyOptions} positionOptions={positionOptions} />}
     {followUpTarget && <FollowUpModal application={followUpTarget} onClose={() => setFollowUpTarget(null)} onSave={saveFollowUp} busy={busy} />}
     {deleteTarget && <DeleteRecordModal application={deleteTarget} onClose={() => setDeleteTarget(null)} onDelete={deleteApplication} busy={busy} />}
     {detailTarget && <JobDetailModal application={detailTarget} onClose={() => setDetailTarget(null)} onEdit={() => { const target = detailTarget; setDetailTarget(null); openEditApplication(target); }} />}
