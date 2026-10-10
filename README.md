@@ -38,4 +38,6 @@ npm run build
 
 The Vinext/Vite output is Cloudflare Worker-compatible ESM. No Cloudflare variables are required for the current fixed-password setup.
 
+Applications, follow-ups, and company preferences are stored in the existing Google Sheet. Company preferences use a `CompanyDecisions` tab, created automatically by the updated Apps Script. Update the existing Apps Script deployment using [these instructions](google-apps-script/README.md#updating-an-already-deployed-script) before using company preferences. Cloudflare stores the application code and serves the authenticated API; it needs no D1, KV, or R2 storage bindings.
+
 The briefcase favicon adapts Tabler Icons’ MIT-licensed [Briefcase 2](https://tabler.io/icons/icon/briefcase-2) glyph to the portal palette.

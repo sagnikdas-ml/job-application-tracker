@@ -17,7 +17,7 @@ The browser never talks to Apps Script directly. The password-protected Cloudfla
 
 ## Updating an already-deployed script
 
-When you change `Code.gs` after it's already deployed (e.g. adding a new allowed status), don't create a new deployment — that generates a different `/exec` URL that won't match `APPS_SCRIPT_URL` in `app/api/jobs/route.ts`. Instead:
+When you change `Code.gs` after it's already deployed (e.g. adding a new allowed status), don't create a new deployment — that generates a different `/exec` URL that won't match `APPS_SCRIPT_URL` in `lib/apps-script.ts`. Instead:
 
 1. Paste the updated `Code.gs` into the same Apps Script project.
 2. **Deploy → Manage deployments**.
@@ -25,3 +25,5 @@ When you change `Code.gs` after it's already deployed (e.g. adding a new allowed
 4. Set **Version** to **New version**, then **Deploy**.
 
 This keeps the same URL and token, so nothing in the Worker needs to change.
+
+Company preferences are stored in a `CompanyDecisions` tab in this same Google Sheet. The updated script creates the tab automatically on the first company-preferences request. Publish a new version of the existing deployment after adding the `listCompanyDecisions` and `setCompanyDecision` actions. No Cloudflare database is used.

@@ -24,8 +24,7 @@ export async function POST(request: Request) {
   const company = COMPANY_CATALOG.find((entry) => normalizeCompanyName(entry.name) === key);
   if (!company || typeof body.dismissed !== "boolean") return Response.json({ error: "Invalid company decision" }, { status: 400, headers });
   try {
-    await setCompanyDecision(key, body.dismissed);
-    return Response.json({ dismissed: await readCompanyDecisions() }, { headers });
+    return Response.json({ dismissed: await setCompanyDecision(key, body.dismissed) }, { headers });
   } catch (error) {
     console.error("Could not save company decision", error);
     return Response.json({ error: "Could not save your choice. Try again." }, { status: 503, headers });
