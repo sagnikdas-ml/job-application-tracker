@@ -21,7 +21,7 @@ function recommendationScore(company: CatalogCompany, applications: Application[
 }
 
 function recommendationReason(company: CatalogCompany, applications: Application[]) {
-  if (applications.some((application) => application.city.toLowerCase() === company.city.toLowerCase())) return `You have applied in ${company.city}`;
+  if (applications.some((application) => application.city.toLowerCase() === company.city.toLowerCase())) return `In your search area: ${company.city}`;
   if (company.track === "LLM" && applications.some((application) => /llm|nlp|generative|language/i.test(application.position))) return "Matches your language AI search";
   return `${company.track} focus`;
 }
