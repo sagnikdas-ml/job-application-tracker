@@ -19,6 +19,8 @@ const SOURCES: { country: Country; name: string; url: (term: string) => string }
   { country: "Ireland", name: "Glassdoor Ireland", url: (term) => `https://www.glassdoor.com/Job/ireland-${term.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-jobs-SRCH_IL.0,7_IN70_KO8,30.htm` },
 ];
 
+type SourceResult = { jobs: LeadJob[]; label: string };
+
 function abortAfter(ms: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
@@ -104,21 +106,42 @@ async function searchBundesagentur(term: string): Promise<LeadJob[]> {
   const url = new URL("https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs");
   url.searchParams.set("was", `${term} Vollzeit`);
   url.searchParams.set("wo", "Deutschland");
-  url.searchParams.set("size", "30");
+  url.searchParams.set("size", "50");
   url.searchParams.set("page", "1");
   url.searchParams.set("angebotsart", "1");
+  url.searchParams.set("arbeitszeit", "vz");
   const text = await fetchText(url.toString(), { "X-API-Key": "jobboerse-jobsuche", Accept: "application/json" });
-  const data = JSON.parse(text) as { stellenangebote?: Record<string, unknown>[] };
-  return (data.stellenangebote || []).map((job) => {
+  const data = JSON.parse(text) as { stellenangebote?: Record<string, unknown>[]; jobs?: Record<string, unknown>[]; maxErgebnisse?: number };
+  const records = data.stellenangebote || data.jobs || [];
+  return records.map((job) => {
     const place = (job.arbeitsort || {}) as Record<string, unknown>;
     return {
       title: plain(job.titel), company: plain(job.arbeitgeber || job.arbeitgeberKurzname), country: "Germany" as const,
       location: [place.ort, place.region].map(plain).filter(Boolean).join(", "),
       description: plain(job.stellenbeschreibung || job.beruf), employmentType: plain(job.arbeitszeit || job.arbeitszeitmodell),
-      url: String(job.externeUrl || (job.refnr ? `https://www.arbeitsagentur.de/jobsuche/jobdetail/${encodeURIComponent(String(job.refnr))}` : "")),
+      url: String(job.externeUrl || job.url || (job.refnr || job.referenznummer ? `https://www.arbeitsagentur.de/jobsuche/jobdetail/${encodeURIComponent(String(job.refnr || job.referenznummer))}` : "")),
       source: "Bundesagentur für Arbeit", datePosted: String(job.aktuelleVeroeffentlichungsdatum || ""), companyUrl: ""
     };
   }).filter((job) => job.title && job.company && job.url);
+}
+
+async function searchArbeitnow(terms: string[]): Promise<LeadJob[]> {
+  const data = JSON.parse(await fetchText("https://www.arbeitnow.com/api/job-board-api", { Accept: "application/json" }, 10000)) as { data?: Record<string, unknown>[] };
+  const wanted = terms.map((term) => term.toLowerCase()).filter(Boolean);
+  return (data.data || []).flatMap((entry) => {
+    const title = plain(entry.title);
+    const description = plain(entry.description).slice(0, 5000);
+    const location = plain(entry.location);
+    const searchable = `${title} ${description} ${Array.isArray(entry.tags) ? entry.tags.join(" ") : ""}`.toLowerCase();
+    if (!wanted.some((term) => searchable.includes(term.toLowerCase()))) return [];
+    if (location && !/germany|deutschland|berlin|munich|münchen|hamburg|frankfurt|cologne|köln|bonn|stuttgart|düsseldorf|dresden|leipzig|remote/i.test(location)) return [];
+    return [{
+      title, company: plain(entry.company_name), country: "Germany" as const, location, description,
+      url: absoluteUrl(String(entry.url || ""), "https://www.arbeitnow.com"), source: "Arbeitnow",
+      datePosted: entry.created_at ? new Date(Number(entry.created_at) * 1000).toISOString() : "", companyUrl: "",
+      employmentType: Array.isArray(entry.job_types) ? entry.job_types.map(plain).join(" ") : plain(entry.job_types),
+    }].filter((job) => job.title && job.company && job.url);
+  });
 }
 
 function searchUrl(source: typeof SOURCES[number], term: string) { return source.url(term); }
@@ -138,24 +161,37 @@ export async function discoverCompanyLeads(profile: CandidateProfile) {
   const terms = roleTerms(profile);
   const germanyTerms = terms.slice(0, 4);
   const irelandTerms = [terms.find((term) => /ai|machine learning|data engineer/i.test(term)) || terms[0] || "AI engineer"];
-  const tasks: Promise<{ jobs: LeadJob[]; label: string }>[] = [];
+  const tasks: Promise<SourceResult>[] = [];
+  const labels: string[] = [];
+  const addSource = (label: string, task: Promise<LeadJob[]>) => {
+    labels.push(label);
+    tasks.push(task.then((jobs) => ({ jobs, label })));
+  };
+  addSource("Arbeitnow Germany", searchArbeitnow(germanyTerms));
   for (const term of germanyTerms) {
-    tasks.push(searchBundesagentur(term).then((jobs) => ({ jobs, label: `Bundesagentur: ${term}` })));
+    addSource(`Bundesagentur: ${term}`, searchBundesagentur(term));
     for (const source of SOURCES.filter((entry) => entry.country === "Germany")) {
-      tasks.push(searchPage(source, `${term} full-time`).then((jobs) => ({ jobs, label: `${source.name}: ${term}` })));
+      addSource(`${source.name}: ${term}`, searchPage(source, `${term} full-time`));
     }
   }
   for (const term of irelandTerms) {
     for (const source of SOURCES.filter((entry) => entry.country === "Ireland")) {
-      tasks.push(searchPage(source, `full-time ${term}`).then((jobs) => ({ jobs, label: `${source.name}: ${term}` })));
+      addSource(`${source.name}: ${term}`, searchPage(source, `full-time ${term}`));
     }
   }
   const settled = await Promise.allSettled(tasks);
   const raw: LeadJob[] = [];
   const sourceNotes: string[] = [];
   settled.forEach((result, index) => {
-    if (result.status === "fulfilled") raw.push(...result.value.jobs);
-    else sourceNotes.push(`Source ${index + 1} unavailable: ${result.reason instanceof Error ? result.reason.message : "request failed"}`);
+    const label = labels[index] || "Job board";
+    if (result.status === "fulfilled") {
+      raw.push(...result.value.jobs);
+      if (result.value.jobs.length === 0) sourceNotes.push(`${result.value.label}: no extractable listings returned.`);
+    } else {
+      const error = result.reason instanceof Error ? result.reason.message : "request failed";
+      sourceNotes.push(`${label} unavailable: ${error.slice(0, 160)}`);
+      console.warn("Discovery source failed", { source: label, error: error.slice(0, 160) });
+    }
   });
   const grouped = new Map<string, CompanyLead>();
   raw.forEach((job) => {
