@@ -66,6 +66,10 @@ function plain(value: unknown) {
   return String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16))).replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code))).replace(/\s+/g, " ").trim();
 }
 
+function companyKey(value: string) {
+  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").replace(/\b(gmbh|ag|se|kgaa|ltd|limited|inc|incorporated|plc|corp|corporation|company|co)\b/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function asArray(value: unknown): Record<string, unknown>[] {
   if (Array.isArray(value)) return value.flatMap(asArray);
   if (value && typeof value === "object") {
@@ -210,16 +214,16 @@ async function claudeSearchCompanies(profile: CandidateProfile, germanyTerms: st
   for (const entry of parsed.companies || []) {
     const country = entry.country === "Ireland" ? "Ireland" : entry.country === "Germany" ? "Germany" : null;
     const company = plain(entry.name);
-    const companyKey = company.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const key = companyKey(company);
     const companyUrl = /^https:\/\//i.test(String(entry.companyUrl || "")) ? absoluteUrl(String(entry.companyUrl), String(entry.companyUrl)) : "";
     const careerUrl = /^https:\/\//i.test(String(entry.careerUrl || "")) ? absoluteUrl(String(entry.careerUrl), String(entry.careerUrl)) : "";
     if (!country || !company || (!companyUrl && !careerUrl)) { rejected += 1; continue; }
-    if (knownCompanies.some((known) => known.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === companyKey)) { repeats += 1; continue; }
+    if (knownCompanies.some((known) => companyKey(known) === key)) { repeats += 1; continue; }
     const sources = Array.isArray(entry.sources) ? entry.sources.map(plain).filter(Boolean).slice(0, 5) : [];
     candidates.push({ company, country, leads: [], companyUrl, careerUrl, sources, relevance: plain(entry.relevance), hiringEvidence: plain(entry.hiringEvidence), fundingEvidence: plain(entry.fundingEvidence) });
   }
   const unique = new Map<string, CompanyLead>();
-  for (const candidate of candidates) unique.set(`${candidate.country}:${candidate.company.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`, candidate);
+  for (const candidate of candidates) unique.set(companyKey(candidate.company), candidate);
   const germany = [...unique.values()].filter((item) => item.country === "Germany").slice(0, 12);
   const ireland = [...unique.values()].filter((item) => item.country === "Ireland").slice(0, 3);
   const result = [...germany, ...ireland];
