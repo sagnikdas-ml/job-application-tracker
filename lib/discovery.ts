@@ -186,30 +186,30 @@ function searchPrompt(profile: CandidateProfile, germanyTerms: string[], ireland
   const countryProfiles = p.countryProfiles as Record<string, unknown> | undefined;
   const germany = countryProfiles?.germany || {};
   const ireland = countryProfiles?.ireland || {};
-  return `You are a senior technical recruiter and evidence-first job-market researcher. Find current, real, full-time job openings that can identify employers worth exploring for this candidate. You have live web search; you MUST use it. Do not answer from memory and do not return a search plan.
+  return `You are a senior technical recruiter and evidence-first job-market researcher. Find current job openings that can identify employers worth exploring for this candidate. You have live web search; you MUST use it. Do not answer from memory and do not return a search plan.
 
 SEARCH ALLOCATION
 - Research Germany first and devote about 80% of search effort and results to Germany. Research Ireland with the remaining 20%.
 - Germany role families: ${germanyTerms.join(", ")}.
 - Ireland role families: ${irelandTerms.join(", ")}. Ireland is deliberately stricter: include only exceptional, direct fits, not generic data/IT roles.
-- Choose the search sites yourself based on the country, role family, and candidate profile. There is NO domain allowlist and no requirement to use any named website. Search broadly across suitable job boards, specialist technical boards, professional networks, Glassdoor, local repositories, and company career pages when that helps verify an opening. Prefer direct, current listing pages over snippets and stale reposts. A company careers page is useful as a destination, but it is not a substitute for a job-board or repository lead.
+- Choose the search sites yourself based on the country, role family, and candidate profile. There is NO domain allowlist and no requirement to use any named website. Search broadly across suitable job boards, specialist technical boards, professional networks, Glassdoor, local repositories, and company career pages when that helps verify an opening. Use multiple distinct queries, varying role wording, location, and adjacent titles; do not stop after one query or source returns nothing. Prefer direct, current listing pages over snippets and stale reposts. A company careers page is useful as a destination, but it is not a substitute for a job-board or repository lead.
 
 CANDIDATE EVIDENCE
 ${JSON.stringify({ experienceSummary: p.experienceSummary, achievements: p.achievements, skills: p.skills, education: p.education, certifications: p.certifications, Germany: germany, Ireland: ireland }).slice(0, 11500)}
 
 RESEARCH RULES
-1. Return only listings that you can substantiate from a live search result/page. Capture the actual listing URL, employer name, exact title, country/location, job board, and the evidence that makes the opening relevant. Never fabricate a URL, employer, requirement, or job fact.
-2. Include only full-time employment. Exclude internships, graduate schemes that are explicitly internships, working-student/Werkstudent roles, part-time roles, freelance/contract-only gigs, and expired/closed listings. If full-time status cannot be verified from listing evidence, exclude it.
-3. Germany: include roles with German requirements up to B2, roles requiring no German, or roles where the German requirement is unstated. Exclude C1/C2/native/fluent German requirements. Prefer roles plausibly accessible to a candidate finishing an M.Sc. and available from March 2027; distinguish seniority requirements rather than assuming them.
+1. Return only listings that you can substantiate from a live search result/page. Capture the actual listing URL, employer name, exact title, country/location, job board, and evidence of relevance. Never fabricate a URL, employer, requirement, or job fact. A search result may identify an employer lead when its direct page is inaccessible; preserve its canonical listing URL and mark unstated facts accordingly.
+2. Exclude internships, graduate schemes explicitly designated as internships, working-student/Werkstudent roles, part-time roles, freelance/contract-only gigs, and expired/closed listings. Include an opening as an employer lead when it is explicitly full-time OR is a regular salaried professional employee vacancy with no evidence it is part-time. For the latter, set employmentType to exactly "Not stated". These are leads for career-page exploration only; they cannot be presented as confirmed full-time matches until a career-page listing confirms the type. Do not reject a professional vacancy simply because its board omits an employment-type label.
+3. Germany: include roles with German requirements up to B2, roles requiring no German, or roles where the German requirement is unstated. Exclude C1/C2/native/fluent German requirements. Candidate availability is March 2027: report any visible start date, but do not discard a potentially useful employer lead just because the current posting starts sooner. Distinguish seniority requirements rather than assuming them.
 4. Ireland: include only strong fits for Applied AI/LLM/NLP/ML/research engineering or unusually close data-engineering work that clearly matches the candidate's production data-platform experience. Apply a high bar; return zero rather than padding with weak matches.
 5. Relevance means evidence in the job description/title aligns with the candidate's actual work: applied LLM/QLoRA/RAG/NLP research; Python/PyTorch; data pipelines using Spark, BigQuery, Airflow/Cloud Composer; regulated data governance/lineage; production software/healthcare data; or closely related engineering. Treat a merely keyword-adjacent role as a lower-confidence company lead and say why.
 6. Search broadly enough to identify employers, but avoid duplicate reposts. Prefer recent open listings and record posting date if visible. Do not claim an application deadline or current status unless visible.
 7. For each employer, provide its official company URL and careers URL only when verified. If unavailable, use an empty string. Preserve the board listing URL separately.
-8. Return at most 12 Germany and 3 Ireland listings, with approximately an 80/20 result balance when strong Irish fits exist. Do not invent Irish results to satisfy a quota. Keep descriptions to 350 characters and relevance notes to 160 characters. Do not ask the candidate questions.
+8. Return up to 12 Germany and 3 Ireland listings, with approximately an 80/20 result balance when strong Irish fits exist. The limits are caps, not quotas; search for all good fits before stopping. Do not invent Irish results to satisfy a quota. Keep descriptions to 350 characters and relevance notes to 160 characters. Do not ask the candidate questions.
 
 OUTPUT CONTRACT
 Return only the JSON object matching the API's required schema. Include no Markdown fences or prose. Keep descriptions to 350 characters and relevance notes to 160 characters.
-Every returned job must have employmentType verified as full-time, a valid direct listing URL, and a credible board source. Include no entries that violate these rules.`;
+Every returned job must be either verified full-time or a regular professional employee vacancy whose type is unstated but has no evidence of being part-time; mark the latter "Not stated". Every item needs a valid direct listing URL and credible source. Never label an unverified item full-time.`;
 }
 
 const SEARCH_OUTPUT_SCHEMA = {
@@ -240,12 +240,13 @@ async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string
   let response: SearchResponse | null = null;
   let searchesUsed = 0;
   for (let turn = 0; turn < 4; turn += 1) {
-    const remainingSearches = Math.max(0, 10 - searchesUsed);
+    // Bound paid live-search usage per on-demand run (roughly 4 Germany / 1 Ireland).
+    const remainingSearches = Math.max(0, 5 - searchesUsed);
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
-        model: "claude-haiku-4-5-20251001", max_tokens: 4500, messages,
+        model: "claude-haiku-4-5-20251001", max_tokens: 3000, messages,
         ...(remainingSearches > 0 ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: remainingSearches }] } : {}),
         output_config: { format: { type: "json_schema", schema: SEARCH_OUTPUT_SCHEMA } },
       }),
@@ -263,6 +264,7 @@ async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string
   const parsed = parseSearchJson(response?.content);
   const jobs: LeadJob[] = [];
   const notes: string[] = [];
+  const rejected = { missingListingDetails: 0, excludedEmploymentType: 0, germanLevel: 0, irelandFit: 0 };
   for (const entry of parsed.jobs || []) {
     const country = entry.country === "Ireland" ? "Ireland" : entry.country === "Germany" ? "Germany" : null;
     const rawUrl = String(entry.url || "").trim();
@@ -273,9 +275,12 @@ async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string
     const employmentType = plain(entry.employmentType);
     const evidence = plain(entry.description);
     const fit = String(entry.fit || "").toLowerCase();
-    if (!country || !url || !company || !title || !source || !/full[ -]?time|vollzeit/i.test(employmentType) || /intern|praktikum|werkstudent|working student|part[- ]?time/i.test(`${title} ${employmentType}`)) continue;
-    if (country === "Germany" && /c1\+ required/i.test(String(entry.germanRequirement || ""))) continue;
-    if (country === "Ireland" && fit !== "strong") continue;
+    if (!country || !url || !company || !title || !source || !(/full[ -]?time|vollzeit/i.test(employmentType) || /^not stated$/i.test(employmentType))) { rejected.missingListingDetails += 1; continue; }
+    // Boards often put unrelated role types in generic page copy. Only the actual title
+    // and structured employment-type field should disqualify an employer lead here.
+    if (/\b(intern(ship)?|praktikum|werkstudent|working student|studentische hilfskraft|student assistant|part[- ]?time|teilzeit)\b/i.test(`${title} ${employmentType}`)) { rejected.excludedEmploymentType += 1; continue; }
+    if (country === "Germany" && /c1\+ required/i.test(String(entry.germanRequirement || ""))) { rejected.germanLevel += 1; continue; }
+    if (country === "Ireland" && fit !== "strong") { rejected.irelandFit += 1; continue; }
     const rawCompanyUrl = String(entry.companyUrl || "").trim();
     const rawCareerUrl = String(entry.careerUrl || "").trim();
     const companyUrl = /^https:\/\//i.test(rawCompanyUrl) ? absoluteUrl(rawCompanyUrl, rawCompanyUrl) : "";
@@ -288,8 +293,10 @@ async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string
     if (jobs.length >= 30) break;
   }
   const usedSources = [...new Set(jobs.map((job) => job.source))];
-  notes.push(`Claude live web search: ${jobs.length} verified full-time job-board leads${usedSources.length ? ` (${usedSources.join(", ")})` : ""}.`);
-  if (jobs.length === 0) notes.push("Claude live web search found no listings meeting the full-time and fit criteria; checking structured board feeds as fallback.");
+  const candidateCount = (parsed.jobs || []).length;
+  const rejectionTotal = Object.values(rejected).reduce((sum, count) => sum + count, 0);
+  notes.push(`Claude live web search: ${candidateCount} listing candidates from ${searchesUsed} web searches; accepted ${jobs.length} employer leads${usedSources.length ? ` (${usedSources.join(", ")})` : ""}.${rejectionTotal ? ` Filtered ${rejectionTotal}: ${rejected.missingListingDetails} missing listing details/type, ${rejected.excludedEmploymentType} explicitly non-full-time, ${rejected.germanLevel} requiring C1+ German, ${rejected.irelandFit} below Ireland's strong-fit bar.` : ""}`);
+  if (jobs.length === 0 && candidateCount === 0) notes.push("Claude returned no listing candidates. This does not mean there are no suitable jobs; the live search may have missed relevant boards or queries.");
   return { jobs, notes };
 }
 
@@ -308,8 +315,9 @@ function roleTerms(profile: CandidateProfile) {
 
 export async function discoverCompanyLeads(profile: CandidateProfile) {
   const terms = roleTerms(profile);
-  const germanyTerms = terms.slice(0, 4);
-  const irelandTerms = [terms.find((term) => /ai|machine learning|data engineer/i.test(term)) || terms[0] || "AI engineer"];
+  const germanyTerms = terms.slice(0, 6);
+  const irelandTerms = [...new Set(terms.filter((term) => /applied ai|ai engineer|llm|nlp|machine learning|research engineer|data engineer/i.test(term)))].slice(0, 4);
+  if (!irelandTerms.length) irelandTerms.push(terms[0] || "AI engineer");
   const raw: LeadJob[] = [];
   const sourceNotes: string[] = [];
   try {
@@ -321,7 +329,10 @@ export async function discoverCompanyLeads(profile: CandidateProfile) {
     sourceNotes.push(`Claude live web search unavailable: ${note}. Used structured board feeds as fallback.`);
     console.warn("Claude live job search failed", { error: note });
   }
-  if (!raw.length) {
+  // The live search is the primary researcher. Scrape the legacy fixed feeds only
+  // when Claude itself failed; a successful empty answer should be reported honestly
+  // and with diagnostics instead of generating 21 unrelated empty-source notes.
+  if (!raw.length && sourceNotes.some((note) => note.startsWith("Claude live web search unavailable:"))) {
     const tasks: Promise<SourceResult>[] = [];
     const labels: string[] = [];
     const addSource = (label: string, task: Promise<LeadJob[]>) => {
