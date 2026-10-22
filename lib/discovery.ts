@@ -140,16 +140,17 @@ function searchPrompt(profile: CandidateProfile, germanyTerms: string[], ireland
   return `You are an expert technical talent-market researcher. Find real employers that are likely to hire this candidate in the future or currently. Your deliverable is a shortlist of companies, not a list of job-board postings. You have live web search; you MUST use it. Do not answer from memory or return a search plan.
 
 SEARCH ALLOCATION
-- Find up to 12 employers in Germany and 3 in Ireland. Devote about 80% of search effort and results to Germany, 20% to Ireland. Ireland is deliberately stricter: include only exceptional, direct profile fits.
+- Return a useful discovery batch: aim for 8–12 NEW German employers and 1–3 Irish employers when search evidence supports them. Do not treat the previous shortlist as the whole market. Germany is broad and should normally produce several new names. Ireland is deliberately stricter: include only exceptional, direct profile fits.
 - Germany role families: ${germanyTerms.join(", ")}. Ireland role families: ${irelandTerms.join(", ")}.
 - Never return any company in this previously discovered list: ${JSON.stringify(knownCompanies.slice(0, 250))}. Find different employers. If a company has multiple subsidiaries or aliases, treat it as already discovered when it is clearly the same parent company.
+- If early results are all known companies, continue with different role families, sectors, and German cities. Search beyond Berlin/Munich for Hamburg, Cologne, Frankfurt, Stuttgart, Heidelberg, Dresden, and remote-first teams. Explore AI/LLM startups, applied AI product companies, industrial/health/commerce AI, and data-platform employers.
 - Choose research sites yourself; there is no domain allowlist or required website. Search company careers sites, job boards, professional networks, Glassdoor, startup/funding directories, accelerator or VC portfolios, and credible business news. Search for employers whose teams, products, and hiring patterns fit the candidate, including funded startups and scaleups. Funding is a useful prioritization signal, not a requirement. Established employers are also eligible. Do not require a job-board posting as the entry ticket.
 
 CANDIDATE EVIDENCE
 ${JSON.stringify({ experienceSummary: p.experienceSummary, achievements: p.achievements, skills: p.skills, education: p.education, certifications: p.certifications, Germany: germany, Ireland: ireland }).slice(0, 11500)}
 
 RESEARCH RULES
-1. Prioritize companies with verifiable evidence of hiring relevant technical staff: a current careers page, a current or recent technical vacancy, repeated role openings, or credible expansion signals. A specific live vacancy is useful evidence but is not required to recommend an employer for exploration. State clearly when a company is a promising fit rather than confirmed to be hiring now.
+1. Prioritize companies with verifiable evidence of hiring relevant technical staff: a current careers page, a current or recent technical vacancy, repeated role openings, or credible expansion signals. A specific live vacancy is useful evidence but is not required to recommend an employer for exploration. A strong product/team fit with a verified company site is enough to keep a prospect when current hiring is unclear; label the hiring signal as unconfirmed rather than dropping the prospect. State clearly when a company is a promising fit rather than confirmed to be hiring now.
 2. Match the profile to company product, teams, technical stack, and hiring evidence: applied AI/LLM/NLP/ML research engineering; Python/PyTorch; Spark, BigQuery, Airflow/Cloud Composer; regulated-data governance/lineage; production healthcare software/data; or closely related engineering. Treat a weakly adjacent employer as lower confidence and explain the link. Ireland requires an unusually direct fit.
 3. Germany only: skip employers whose relevant roles clearly require C1/C2/native German. English-first teams and roles with German unstated or up to B2 are suitable. Candidate availability is March 2027; do not reject an employer because one current vacancy starts sooner.
 4. Do not include staffing agencies, generic directories, or companies without a credible connection to relevant technical work. Include startups, scaleups, and established employers. For startups, record public funding, accelerator, or growth evidence only when verifiable; never invent funding amounts or dates.
@@ -209,6 +210,7 @@ async function claudeSearchCompanies(profile: CandidateProfile, germanyTerms: st
   }
   const parsed = parseSearchJson(response?.content);
   const candidates: CompanyLead[] = [];
+  const returnedCount = (parsed.companies || []).length;
   let rejected = 0;
   let repeats = 0;
   for (const entry of parsed.companies || []) {
@@ -227,7 +229,8 @@ async function claudeSearchCompanies(profile: CandidateProfile, germanyTerms: st
   const germany = [...unique.values()].filter((item) => item.country === "Germany").slice(0, 12);
   const ireland = [...unique.values()].filter((item) => item.country === "Ireland").slice(0, 3);
   const result = [...germany, ...ireland];
-  const notes = [`Claude employer search: ${searchesUsed} web searches; ${result.length} new companies accepted (${germany.length} Germany, ${ireland.length} Ireland)${repeats ? `; ${repeats} previously discovered companies removed` : ""}${rejected ? `; ${rejected} skipped for missing verified company/careers links` : ""}.`];
+  const notes = [`Claude employer search: ${searchesUsed} web searches; Claude returned ${returnedCount} candidates; ${result.length} new companies accepted (${germany.length} Germany, ${ireland.length} Ireland)${repeats ? `; ${repeats} previously discovered companies removed` : ""}${rejected ? `; ${rejected} skipped for missing verified company/careers links` : ""}.`];
+  if (returnedCount === 0) notes.push("Claude returned an empty employer list; deduplication did not remove candidates. This is a search miss, not evidence that no suitable employers exist.");
   if (!result.length) notes.push("No employer candidates returned; this run did not establish that no suitable employers exist.");
   return { candidates: result, notes };
 }

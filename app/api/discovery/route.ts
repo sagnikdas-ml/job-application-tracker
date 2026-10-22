@@ -5,7 +5,7 @@ import { CompanyResult, DiscoveryRun, discoverCompanyLeads, INITIAL_CANDIDATE_PR
 export const dynamic = "force-dynamic";
 
 const headers = { "Cache-Control": "private, no-store" };
-type ApiResponse = { ok?: boolean; run?: DiscoveryRun | null; results?: CompanyResult[]; profile?: Record<string, unknown> | null; companies?: { company?: unknown }[]; error?: string };
+type ApiResponse = { ok?: boolean; run?: DiscoveryRun | null; runs?: Partial<DiscoveryRun>[]; results?: CompanyResult[]; profile?: Record<string, unknown> | null; companies?: { company?: unknown }[]; error?: string };
 
 async function sheets(payload: Record<string, unknown>) {
   const response = await callAppsScript(payload, false, 25_000);
@@ -17,8 +17,11 @@ export async function GET(request: Request) {
   if (!(await isAuthorized(request))) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
   try {
     const runId = new URL(request.url).searchParams.get("runId") || "";
-    const data = await sheets({ action: "getDiscoveryRun", runId });
-    return Response.json({ run: data.run || null, results: data.results || [] }, { headers });
+    const [data, history] = await Promise.all([
+      sheets({ action: "getDiscoveryRun", runId }),
+      sheets({ action: "listDiscoveryRuns" }),
+    ]);
+    return Response.json({ run: data.run || null, results: data.results || [], runs: history.runs || [] }, { headers });
   } catch (error) {
     console.error("Could not load discovery data", error);
     return Response.json({ error: error instanceof Error ? error.message : "Could not load discovery data" }, { status: 503, headers });
