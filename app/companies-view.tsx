@@ -179,7 +179,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
         <div className="discovery-progress" role="progressbar" aria-valuenow={discoveryRun.processed} aria-valuemin={0} aria-valuemax={Math.max(discoveryRun.total, 1)} aria-label="Job discovery progress"><i style={{ width: `${discoveryRun.total ? Math.round(discoveryRun.processed / discoveryRun.total * 100) : discoveryRun.status === "running" ? 8 : 100}%` }} /></div>
         <small>{discoveryRun.processed} of {discoveryRun.total} companies explored</small>
         {discoveryRun.warning && <small className="discovery-warning">{discoveryRun.warning}</small>}
-        {discoveryRun.sourceNotes?.length ? <details className="discovery-excluded"><summary>{discoveryRun.sourceNotes.length} job-board source(s) unavailable</summary>{discoveryRun.sourceNotes.map((note) => <div key={note}><span>{note}</span></div>)}</details> : null}
+        {discoveryRun.sourceNotes?.length ? <details className="discovery-excluded"><summary>{discoveryRun.sourceNotes.length} job-board source notes</summary>{discoveryRun.sourceNotes.map((note) => <div key={note}><span>{note}</span></div>)}</details> : null}
         {discoveryRun.error && <small className="discovery-warning">{discoveryRun.error}</small>}
       </div>}
       {discoveryResults.length > 0 && <div className="discovery-results"><div className="discovery-results-heading"><div><p className="eyebrow">Explored companies</p><h3>{discoveryResults.length} companies from this run</h3></div><span>{discoveryResults.reduce((total, result) => total + result.roles.filter((role) => role.status === "matched").length, 0)} probable roles</span></div>
