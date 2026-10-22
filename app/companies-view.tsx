@@ -1,12 +1,21 @@
 "use client";
 
-import { CSSProperties, useEffect, useMemo, useState } from "react";
+import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CATALOG_SOURCES, COMPANY_CATALOG, CatalogCompany, catalogMatch, normalizeCompanyName } from "../lib/company-catalog";
 
 type Application = { id: string; company: string; position: string; city: string; status: string; appliedAt: string };
 type Lane = "discover" | "active" | "explored" | "passed";
 type CompanyRecord = { company: CatalogCompany; applications: Application[]; lane: Lane };
 type Celebration = { name: string; token: number } | null;
+type DiscoveryRole = { title: string; location: string; url: string; source: string; score: number; reason: string; germanRequirement: string; datePosted: string; status: "matched" | "excluded" };
+type DiscoveryResult = { runId: string; company: string; country: string; careerUrl: string; glassdoorUrl: string; companyContext: string; roles: DiscoveryRole[]; sources: string[]; exploredAt: string; outcome: string; warning?: string };
+type DiscoveryRun = { runId: string; status: "running" | "complete" | "failed"; startedAt: string; updatedAt: string; processed: number; total: number; phase: string; estimateSeconds: number; warning?: string; error?: string; sourceNotes?: string[] };
+
+function estimateLabel(seconds: number) {
+  if (!seconds) return "Calculating time";
+  if (seconds < 60) return `About ${seconds} sec left`;
+  return `About ${Math.ceil(seconds / 60)} min left`;
+}
 
 const TERMINAL = new Set(["Selected", "Withdrawn", "Rejected", "Rejected – Interview", "Rejected – Offer"]);
 const REGIONS = ["All Germany", "Berlin", "Munich", "Cologne", "Heidelberg", "Hamburg", "Stuttgart", "Frankfurt", "Other cities"];
@@ -46,6 +55,66 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
   const [region, setRegion] = useState("All Germany");
   const [track, setTrack] = useState("All AI");
   const [lane, setLane] = useState<Lane>("discover");
+  const [discoveryRun, setDiscoveryRun] = useState<DiscoveryRun | null>(null);
+  const [discoveryResults, setDiscoveryResults] = useState<DiscoveryResult[]>([]);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState("");
+  const runDriver = useRef(false);
+
+  const driveDiscovery = useCallback(async (runId: string) => {
+    if (runDriver.current) return;
+    runDriver.current = true;
+    try {
+      while (true) {
+        const response = await fetch("/api/discovery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", runId }) });
+        const data = await response.json() as { run?: DiscoveryRun; results?: DiscoveryResult[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "Could not continue job discovery");
+        if (data.run) setDiscoveryRun(data.run);
+        if (data.results) setDiscoveryResults(data.results);
+        if (!data.run || data.run.status !== "running") break;
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
+    } catch (error) {
+      setDiscoveryError(error instanceof Error ? error.message : "Could not continue job discovery");
+    } finally { runDriver.current = false; }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function refreshDiscovery() {
+      try {
+        const response = await fetch("/api/discovery", { cache: "no-store" });
+        const data = await response.json() as { run?: DiscoveryRun | null; results?: DiscoveryResult[] };
+        if (!response.ok) return;
+        if (active) {
+          setDiscoveryRun(data.run || null);
+          setDiscoveryResults(data.results || []);
+          if (data.run?.status === "running") void driveDiscovery(data.run.runId);
+        }
+      } catch { /* Discovery storage may not yet be enabled in Apps Script. */ }
+    }
+    void refreshDiscovery();
+    const timer = window.setInterval(() => { void refreshDiscovery(); }, 3500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [driveDiscovery]);
+
+  async function startDiscovery() {
+    setDiscoveryLoading(true);
+    setDiscoveryError("");
+    setDiscoveryRun({ runId: "starting", status: "running", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), processed: 0, total: 0, phase: "Searching job boards in Germany and Ireland", estimateSeconds: 0 });
+    setDiscoveryResults([]);
+    try {
+      const response = await fetch("/api/discovery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "start" }) });
+      const data = await response.json() as { run?: DiscoveryRun; results?: DiscoveryResult[]; error?: string };
+      if (!response.ok || !data.run) throw new Error(data.error || "Could not start job discovery");
+      setDiscoveryRun(data.run);
+      setDiscoveryResults(data.results || []);
+      if (data.run.status === "running") void driveDiscovery(data.run.runId);
+    } catch (error) {
+      setDiscoveryError(error instanceof Error ? error.message : "Could not start job discovery");
+      setDiscoveryRun(null);
+    } finally { setDiscoveryLoading(false); }
+  }
 
   useEffect(() => {
     let active = true;
@@ -101,6 +170,34 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
       <div className="quest-score"><span>{demoMode ? "Preview companies reached" : "Companies reached"}</span><strong>{appliedNames.size}<small> total</small></strong><div className="quest-progress" role="progressbar" aria-valuenow={catalogApplied} aria-valuemin={0} aria-valuemax={COMPANY_CATALOG.length} aria-label="Catalog companies applied to"><i style={{ width: `${progress}%` }} /></div><small>{catalogApplied} of {COMPANY_CATALOG.length} guide companies · {uncataloged.length} others</small></div>
     </section>
 
+    <section className="discovery-panel" aria-label="On-demand job discovery">
+      <div className="discovery-heading"><div><p className="eyebrow">On-demand search · Germany + Ireland</p><h2>Find roles worth a closer look</h2><p>Search job boards, explore company career pages, and rank probable roles against your CV profile.</p></div><button className="discovery-start" onClick={startDiscovery} disabled={discoveryLoading || discoveryRun?.status === "running"}>{discoveryLoading ? "Starting search…" : discoveryRun?.status === "running" ? "Search in progress" : "Run job discovery ↗"}</button></div>
+      <div className="discovery-source-line"><span>80% Germany</span><span>20% Ireland</span><span>Glassdoor company context</span><span>Full-time roles only</span><span>Germany: up to B2 German</span><span>Ireland: very strong fits only</span></div>
+      {discoveryError && <p className="quest-error" role="alert">{discoveryError}</p>}
+      {discoveryRun && <div className="discovery-progress-wrap">
+        <div className="discovery-progress-copy"><strong>{discoveryRun.phase}</strong><span>{discoveryRun.status === "running" ? estimateLabel(discoveryRun.estimateSeconds) : discoveryRun.status === "complete" ? "Run complete" : "Run stopped"}</span></div>
+        <div className="discovery-progress" role="progressbar" aria-valuenow={discoveryRun.processed} aria-valuemin={0} aria-valuemax={Math.max(discoveryRun.total, 1)} aria-label="Job discovery progress"><i style={{ width: `${discoveryRun.total ? Math.round(discoveryRun.processed / discoveryRun.total * 100) : discoveryRun.status === "running" ? 8 : 100}%` }} /></div>
+        <small>{discoveryRun.processed} of {discoveryRun.total} companies explored</small>
+        {discoveryRun.warning && <small className="discovery-warning">{discoveryRun.warning}</small>}
+        {discoveryRun.sourceNotes?.length ? <details className="discovery-excluded"><summary>{discoveryRun.sourceNotes.length} job-board source(s) unavailable</summary>{discoveryRun.sourceNotes.map((note) => <div key={note}><span>{note}</span></div>)}</details> : null}
+        {discoveryRun.error && <small className="discovery-warning">{discoveryRun.error}</small>}
+      </div>}
+      {discoveryResults.length > 0 && <div className="discovery-results"><div className="discovery-results-heading"><div><p className="eyebrow">Explored companies</p><h3>{discoveryResults.length} companies from this run</h3></div><span>{discoveryResults.reduce((total, result) => total + result.roles.filter((role) => role.status === "matched").length, 0)} probable roles</span></div>
+        {discoveryResults.map((result) => {
+          const matchedRoles = result.roles.filter((role) => role.status === "matched");
+          const excludedRoles = result.roles.filter((role) => role.status === "excluded");
+          return <article className="discovery-result" key={`${result.runId}-${result.country}-${result.company}`}>
+          <div className="discovery-result-main"><div><span className="discovery-country">{result.country}</span><h4>{result.company}</h4><p>{result.outcome}</p></div><div className="discovery-links">{result.careerUrl && <a href={result.careerUrl} target="_blank" rel="noreferrer">Career page ↗</a>}<a href={result.glassdoorUrl} target="_blank" rel="noreferrer">Glassdoor ↗</a></div></div>
+          {result.companyContext && <p className="discovery-context">{result.companyContext}</p>}
+          {matchedRoles.length > 0 ? <div className="discovery-role-list">{matchedRoles.map((role) => <div className="discovery-role" key={`${role.url}-${role.title}`}><div><a href={role.url} target="_blank" rel="noreferrer">{role.title} ↗</a><span>{[role.location, role.source, role.germanRequirement !== "unspecified" ? `German ${role.germanRequirement}` : ""].filter(Boolean).join(" · ")}</span><p>{role.reason}</p></div><strong>{role.score}%</strong></div>)}</div> : <p className="discovery-no-role">No strong matching full-time roles found on accessible pages. Keep this company on your radar.</p>}
+          {excludedRoles.length > 0 && <details className="discovery-excluded"><summary>{excludedRoles.length} excluded or low-fit listing{excludedRoles.length === 1 ? "" : "s"} saved</summary>{excludedRoles.map((role) => <div key={`${role.url}-${role.title}`}><a href={role.url} target="_blank" rel="noreferrer">{role.title} ↗</a><span>{role.reason}</span></div>)}</details>}
+          {result.warning && <small className="discovery-warning">{result.warning}</small>}
+          <small className="discovery-sources">Sources: {result.sources.join(" · ")}</small>
+        </article>;
+        })}
+      </div>}
+    </section>
+
     <section className="quest-metrics" aria-label="Company progress">
       <button onClick={() => setLane("discover")} className={lane === "discover" ? "selected" : ""}><span>Next to explore</span><strong>{counts.discover}</strong><small>New company leads</small></button>
       <button onClick={() => setLane("active")} className={lane === "active" ? "selected" : ""}><span>In motion</span><strong>{counts.active}</strong><small>Active applications</small></button>
@@ -122,6 +219,6 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     </section>
 
     {uncataloged.length > 0 && <section className="quest-outside"><div><p className="eyebrow">Beyond this guide</p><h2>{uncataloged.length} more {uncataloged.length === 1 ? "company" : "companies"} in your applications</h2></div><p>{uncataloged.join(" · ")}</p></section>}
-    <p className="quest-method">{demoMode && "Google Sheets is unavailable; the application counts shown here are sample data. "}A discovery guide based on the <a href={CATALOG_SOURCES["German AI Association"]} target="_blank" rel="noreferrer">German AI Association</a>, <a href={CATALOG_SOURCES["German Startup Association"]} target="_blank" rel="noreferrer">German Startup Association</a>, and company sites. The guide does not verify live vacancies or include every German employer. Check the company site for current roles.</p>
+    <p className="quest-method">{demoMode && "Google Sheets is unavailable; the application counts shown here are sample data. "}The company guide remains curated; on-demand discovery searches job boards, Glassdoor, and accessible employer career portals. Some sites limit automated access, so results include source links for review.</p>
   </div>;
 }

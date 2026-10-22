@@ -4,7 +4,7 @@
 2. Open **Extensions → Apps Script**.
 3. Replace `Code.gs` with the contents of this folder's `Code.gs`.
 4. In **Project Settings**, enable “Show `appsscript.json` manifest file” and replace it with this folder's manifest.
-5. Run `setup()` once and approve the Sheets permissions.
+5. Run `setup()` once and approve the Sheets permissions. It creates the tracker tabs plus `CandidateProfile`, `DiscoveryRuns`, and `DiscoveryResults` for persistent job discovery data.
 6. Choose **Deploy → New deployment → Web app**.
    - Execute as: **Me**
    - Who has access: **Anyone**
@@ -26,4 +26,4 @@ When you change `Code.gs` after it's already deployed (e.g. adding a new allowed
 
 This keeps the same URL and token, so nothing in the Worker needs to change.
 
-Company preferences are stored in a `CompanyDecisions` tab in this same Google Sheet. The updated script creates the tab automatically on the first company-preferences request. Publish a new version of the existing deployment after adding the `listCompanyDecisions` and `setCompanyDecision` actions. No Cloudflare database is used.
+Company preferences are stored in a `CompanyDecisions` tab in this same Google Sheet. Publish a new version of the existing deployment after adding company-decision or job-discovery actions. Run `setup()` once after updating this file so all new tabs and headers are initialized. The job-discovery API stores one compact candidate profile, checkpointed runs, and per-company results here. No Cloudflare database is used.
