@@ -5,7 +5,7 @@ import { CompanyResult, DiscoveryRun, discoverCompanyLeads, INITIAL_CANDIDATE_PR
 export const dynamic = "force-dynamic";
 
 const headers = { "Cache-Control": "private, no-store" };
-type ApiResponse = { ok?: boolean; run?: DiscoveryRun | null; results?: CompanyResult[]; profile?: Record<string, unknown> | null; error?: string };
+type ApiResponse = { ok?: boolean; run?: DiscoveryRun | null; results?: CompanyResult[]; profile?: Record<string, unknown> | null; companies?: { company?: unknown }[]; error?: string };
 
 async function sheets(payload: Record<string, unknown>) {
   const response = await callAppsScript(payload, false, 25_000);
@@ -34,7 +34,11 @@ export async function POST(request: Request) {
     if (body.action === "start") {
       let profile = (await sheets({ action: "getCandidateProfile" })).profile;
       if (!profile) profile = (await sheets({ action: "saveCandidateProfile", profile: INITIAL_CANDIDATE_PROFILE })).profile || INITIAL_CANDIDATE_PROFILE as unknown as Record<string, unknown>;
-      const { candidates, sourceNotes } = await discoverCompanyLeads(profile as typeof INITIAL_CANDIDATE_PROFILE);
+      const history = await sheets({ action: "listDiscoveredCompanies" });
+      const previouslyDiscovered = Array.isArray(history.companies)
+        ? history.companies.map((entry) => String(entry.company || "")).filter(Boolean)
+        : [];
+      const { candidates, sourceNotes } = await discoverCompanyLeads(profile as typeof INITIAL_CANDIDATE_PROFILE, previouslyDiscovered);
       const now = new Date().toISOString();
       const run: DiscoveryRun = {
         runId: crypto.randomUUID(), status: candidates.length ? "running" : "complete", startedAt: now, updatedAt: now,

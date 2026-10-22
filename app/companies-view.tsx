@@ -17,6 +17,23 @@ function estimateLabel(seconds: number) {
   return `About ${Math.ceil(seconds / 60)} min left`;
 }
 
+function discoveryEvidence(context: string) {
+  const details: { label: string; text: string }[] = [];
+  const contextLines: string[] = [];
+  const labels = ["Profile fit:", "Hiring signal:", "Funding/growth:"];
+  for (const line of context.split(" · ").map((part) => part.trim()).filter(Boolean)) {
+    const label = labels.find((candidate) => line.startsWith(candidate));
+    if (label) details.push({ label: label.replace(":", ""), text: line.slice(label.length).trim() });
+    else contextLines.push(line);
+  }
+  return { details, companyContext: contextLines.join(" · ") };
+}
+
+function sourceLabel(source: string) {
+  try { return new URL(source).hostname.replace(/^www\./, ""); }
+  catch { return source; }
+}
+
 const TERMINAL = new Set(["Selected", "Withdrawn", "Rejected", "Rejected – Interview", "Rejected – Offer"]);
 const REGIONS = ["All Germany", "Berlin", "Munich", "Cologne", "Heidelberg", "Hamburg", "Stuttgart", "Frankfurt", "Other cities"];
 const TRACKS = ["All AI", "LLM", "Applied AI", "ML platform", "Computer vision"];
@@ -174,7 +191,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
 
     <section className="discovery-panel" aria-label="On-demand job discovery">
       <div className="discovery-heading"><div><p className="eyebrow">On-demand search · Germany + Ireland</p><h2>Find employers likely to hire your profile</h2><p>Search for strong-fit companies, including funded startups and scaleups, then check their career pages for full-time roles.</p></div><button className="discovery-start" onClick={startDiscovery} disabled={discoveryLoading || discoveryRun?.status === "running"}>{discoveryLoading ? "Starting search…" : discoveryRun?.status === "running" ? "Search in progress" : "Find employers ↗"}</button></div>
-      <div className="discovery-source-line"><span>80% Germany</span><span>20% Ireland · very strong fits</span><span>Funded startups, scaleups & established employers</span><span>Career-page roles: full-time only</span><span>Germany: up to B2 German</span><span>Glassdoor company context</span></div>
+      <div className="discovery-source-line"><span>80% Germany · 20% Ireland (very strong fits)</span><span>Funded startups, scaleups & established companies</span><span>Career-page roles: full-time only · Germany: up to B2 German</span></div>
       {discoveryError && <p className="quest-error" role="alert">{discoveryError}</p>}
       {discoveryRun && <div className="discovery-progress-wrap">
         <div className="discovery-progress-copy"><strong>{discoveryRun.phase}</strong><span>{discoveryRun.status === "running" ? estimateLabel(discoveryRun.estimateSeconds) : discoveryRun.status === "complete" ? "Run complete" : "Run stopped"}</span></div>
@@ -188,13 +205,15 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
         {discoveryResults.map((result) => {
           const matchedRoles = result.roles.filter((role) => role.status === "matched");
           const excludedRoles = result.roles.filter((role) => role.status === "excluded");
+          const evidence = discoveryEvidence(result.companyContext);
           return <article className="discovery-result" key={`${result.runId}-${result.country}-${result.company}`}>
-          <div className="discovery-result-main"><div><span className="discovery-country">{result.country}</span><h4>{result.company}</h4><p>{result.outcome}</p></div><div className="discovery-links">{result.careerUrl && <a href={result.careerUrl} target="_blank" rel="noreferrer">Career page ↗</a>}<a href={result.glassdoorUrl} target="_blank" rel="noreferrer">Glassdoor ↗</a></div></div>
-          {result.companyContext && <p className="discovery-context">{result.companyContext}</p>}
-          {matchedRoles.length > 0 ? <div className="discovery-role-list">{matchedRoles.map((role) => <div className="discovery-role" key={`${role.url}-${role.title}`}><div><a href={role.url} target="_blank" rel="noreferrer">{role.title} ↗</a><span>{[role.location, role.source, role.germanRequirement !== "unspecified" ? `German ${role.germanRequirement}` : ""].filter(Boolean).join(" · ")}</span><p>{role.reason}</p></div><strong>{role.score}%</strong></div>)}</div> : <p className="discovery-no-role">No strong matching full-time roles found on accessible pages. Keep this company on your radar.</p>}
+          <div className="discovery-result-main"><div><span className="discovery-country">{result.country}</span><span className={`discovery-status ${matchedRoles.length ? "has-roles" : "no-roles"}`}>{matchedRoles.length ? `${matchedRoles.length} full-time match${matchedRoles.length === 1 ? "" : "es"}` : "No full-time match found"}</span><h4>{result.company}</h4></div><div className="discovery-links">{result.careerUrl && <a href={result.careerUrl} target="_blank" rel="noreferrer">Careers ↗</a>}<a href={result.glassdoorUrl} target="_blank" rel="noreferrer">Glassdoor ↗</a></div></div>
+          {evidence.details.length > 0 && <div className="discovery-evidence">{evidence.details.map((item) => <div key={item.label}><strong>{item.label}</strong><p>{item.text}</p></div>)}</div>}
+          {evidence.companyContext && <details className="discovery-company-context"><summary>Company context</summary><p>{evidence.companyContext}</p></details>}
+          {matchedRoles.length > 0 ? <div className="discovery-role-list">{matchedRoles.map((role) => <div className="discovery-role" key={`${role.url}-${role.title}`}><div><a href={role.url} target="_blank" rel="noreferrer">{role.title} ↗</a><span>{[role.location, role.source, role.germanRequirement !== "unspecified" ? `German ${role.germanRequirement}` : ""].filter(Boolean).join(" · ")}</span><p>{role.reason}</p></div><strong>{role.score}%</strong></div>)}</div> : <p className="discovery-no-role">No confirmed full-time role on the accessible career page. This employer is saved for future discovery.</p>}
           {excludedRoles.length > 0 && <details className="discovery-excluded"><summary>{excludedRoles.length} excluded or low-fit listing{excludedRoles.length === 1 ? "" : "s"} saved</summary>{excludedRoles.map((role) => <div key={`${role.url}-${role.title}`}><a href={role.url} target="_blank" rel="noreferrer">{role.title} ↗</a><span>{role.reason}</span></div>)}</details>}
           {result.warning && <small className="discovery-warning">{result.warning}</small>}
-          <small className="discovery-sources">Sources: {result.sources.map((source, index) => <span key={`${source}-${index}`}>{index ? " · " : ""}{/^https:\/\//i.test(source) ? <a href={source} target="_blank" rel="noreferrer">Source {index + 1} ↗</a> : source}</span>)}</small>
+          {result.sources.length > 0 && <details className="discovery-company-context"><summary>Research sources ({result.sources.length})</summary><div className="discovery-source-links">{result.sources.map((source, index) => <a key={`${source}-${index}`} href={/^https:\/\//i.test(source) ? source : undefined} target="_blank" rel="noreferrer">{/^https:\/\//i.test(source) ? sourceLabel(source) : source} ↗</a>)}</div></details>}
         </article>;
         })}
       </div>}
