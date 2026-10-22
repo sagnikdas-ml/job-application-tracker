@@ -58,6 +58,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
   const [discoveryRun, setDiscoveryRun] = useState<DiscoveryRun | null>(null);
   const [discoveryResults, setDiscoveryResults] = useState<DiscoveryResult[]>([]);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const discoveryLoadingRef = useRef(false);
   const [discoveryError, setDiscoveryError] = useState("");
   const runDriver = useRef(false);
 
@@ -86,7 +87,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
         const response = await fetch("/api/discovery", { cache: "no-store" });
         const data = await response.json() as { run?: DiscoveryRun | null; results?: DiscoveryResult[] };
         if (!response.ok) return;
-        if (active) {
+        if (active && !discoveryLoadingRef.current) {
           setDiscoveryRun(data.run || null);
           setDiscoveryResults(data.results || []);
           if (data.run?.status === "running") void driveDiscovery(data.run.runId);
@@ -99,6 +100,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
   }, [driveDiscovery]);
 
   async function startDiscovery() {
+    discoveryLoadingRef.current = true;
     setDiscoveryLoading(true);
     setDiscoveryError("");
     setDiscoveryRun({ runId: "starting", status: "running", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), processed: 0, total: 0, phase: "Claude is searching job boards across Germany and Ireland", estimateSeconds: 75 });
@@ -113,7 +115,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     } catch (error) {
       setDiscoveryError(error instanceof Error ? error.message : "Could not start job discovery");
       setDiscoveryRun(null);
-    } finally { setDiscoveryLoading(false); }
+    } finally { discoveryLoadingRef.current = false; setDiscoveryLoading(false); }
   }
 
   useEffect(() => {

@@ -169,13 +169,33 @@ RESEARCH RULES
 5. Relevance means evidence in the job description/title aligns with the candidate's actual work: applied LLM/QLoRA/RAG/NLP research; Python/PyTorch; data pipelines using Spark, BigQuery, Airflow/Cloud Composer; regulated data governance/lineage; production software/healthcare data; or closely related engineering. Treat a merely keyword-adjacent role as a lower-confidence company lead and say why.
 6. Search broadly enough to identify employers, but avoid duplicate reposts. Prefer recent open listings and record posting date if visible. Do not claim an application deadline or current status unless visible.
 7. For each employer, provide its official company URL and careers URL only when verified. If unavailable, use an empty string. Preserve the board listing URL separately.
-8. Return at most 24 Germany and 6 Ireland listings, with approximately an 80/20 result balance when strong Irish fits exist. Do not invent Irish results to satisfy a quota. Do not ask the candidate questions.
+8. Return at most 12 Germany and 3 Ireland listings, with approximately an 80/20 result balance when strong Irish fits exist. Do not invent Irish results to satisfy a quota. Keep descriptions to 350 characters and relevance notes to 160 characters. Do not ask the candidate questions.
 
 OUTPUT CONTRACT
-Return ONLY valid JSON, no Markdown fences or prose:
-{"jobs":[{"title":"","company":"","country":"Germany|Ireland","location":"","description":"Short factual evidence from the listing, max 900 chars","url":"https://...","source":"Job board name","datePosted":"ISO date or empty","companyUrl":"https://... or empty","careerUrl":"https://... or empty","employmentType":"Full-time","germanRequirement":"up to B2|unspecified|C1+ required","relevance":"Brief evidence-based connection to candidate","fit":"strong|possible"}]}
+Return only the JSON object matching the API's required schema. Include no Markdown fences or prose. Keep descriptions to 350 characters and relevance notes to 160 characters.
 Every returned job must have employmentType verified as full-time, a valid direct listing URL, and a credible board source. Include no entries that violate these rules.`;
 }
+
+const SEARCH_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    jobs: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" }, company: { type: "string" }, country: { type: "string", enum: ["Germany", "Ireland"] },
+          location: { type: "string" }, description: { type: "string" }, url: { type: "string" }, source: { type: "string" },
+          datePosted: { type: "string" }, companyUrl: { type: "string" }, careerUrl: { type: "string" }, employmentType: { type: "string" },
+          germanRequirement: { type: "string", enum: ["up to B2", "unspecified", "C1+ required"] }, relevance: { type: "string" }, fit: { type: "string", enum: ["strong", "possible"] },
+        },
+        required: ["title", "company", "country", "location", "description", "url", "source", "datePosted", "companyUrl", "careerUrl", "employmentType", "germanRequirement", "relevance", "fit"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["jobs"], additionalProperties: false,
+};
 
 async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string[], irelandTerms: string[]) {
   const key = process.env.CLAUDE_API_KEY || "";
@@ -189,8 +209,9 @@ async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string
       method: "POST",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
-        model: "claude-haiku-4-5-20251001", max_tokens: 6000, messages,
+        model: "claude-haiku-4-5-20251001", max_tokens: 4500, messages,
         ...(remainingSearches > 0 ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: remainingSearches }] } : {}),
+        output_config: { format: { type: "json_schema", schema: SEARCH_OUTPUT_SCHEMA } },
       }),
       signal: AbortSignal.timeout(120000),
     });
