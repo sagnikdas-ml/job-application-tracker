@@ -22,6 +22,42 @@ const SOURCES: { country: Country; name: string; url: (term: string) => string }
 type SourceResult = { jobs: LeadJob[]; label: string };
 type SearchResponse = { content?: { type?: string; text?: string }[]; stop_reason?: string; usage?: { server_tool_use?: { web_search_requests?: number } } };
 
+function parseSearchJson(content: SearchResponse["content"]): { jobs?: Record<string, unknown>[] } {
+  let lastError: unknown;
+  for (const block of content || []) {
+    if (block.type !== "text" || !block.text) continue;
+    const text = block.text;
+    for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      for (let cursor = start; cursor < text.length; cursor += 1) {
+        const char = text[cursor];
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (char === "\\") escaped = true;
+          else if (char === '"') inString = false;
+          continue;
+        }
+        if (char === '"') inString = true;
+        else if (char === "{") depth += 1;
+        else if (char === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            try {
+              const parsed = JSON.parse(text.slice(start, cursor + 1)) as { jobs?: unknown };
+              if (parsed && Array.isArray(parsed.jobs)) return parsed as { jobs?: Record<string, unknown>[] };
+            } catch (error) { lastError = error; }
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (lastError instanceof Error) throw lastError;
+  throw new Error("Claude web search returned no JSON object containing a jobs array");
+}
+
 function abortAfter(ms: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
@@ -224,10 +260,7 @@ async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string
     if (response.stop_reason !== "pause_turn") break;
     messages.push({ role: "assistant", content: response.content || [] });
   }
-  const text = response?.content?.filter((block) => block.type === "text").map((block) => block.text || "").join("\n") || "";
-  const json = text.match(/\{[\s\S]*\}/)?.[0];
-  if (!json) throw new Error("Claude web search returned no structured job list");
-  const parsed = JSON.parse(json) as { jobs?: Record<string, unknown>[] };
+  const parsed = parseSearchJson(response?.content);
   const jobs: LeadJob[] = [];
   const notes: string[] = [];
   for (const entry of parsed.jobs || []) {
