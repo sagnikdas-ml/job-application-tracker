@@ -1,7 +1,7 @@
 import { INITIAL_CANDIDATE_PROFILE } from "./candidate-profile";
 
 export type Country = "Germany" | "Ireland";
-export type LeadJob = { title: string; company: string; country: Country; location: string; description: string; url: string; source: string; datePosted: string; companyUrl: string; employmentType: string };
+export type LeadJob = { title: string; company: string; country: Country; location: string; description: string; url: string; source: string; datePosted: string; companyUrl: string; careerUrl?: string; employmentType: string; relevance?: string };
 export type CompanyLead = { company: string; country: Country; leads: LeadJob[]; companyUrl: string; careerUrl: string; sources: string[] };
 export type MatchRole = { title: string; location: string; url: string; source: string; score: number; reason: string; germanRequirement: string; datePosted: string; status: "matched" | "excluded" };
 export type CompanyResult = { runId: string; company: string; country: Country; careerUrl: string; glassdoorUrl: string; companyContext: string; roles: MatchRole[]; sources: string[]; exploredAt: string; outcome: string; warning?: string };
@@ -20,6 +20,7 @@ const SOURCES: { country: Country; name: string; url: (term: string) => string }
 ];
 
 type SourceResult = { jobs: LeadJob[]; label: string };
+type SearchResponse = { content?: { type?: string; text?: string }[]; stop_reason?: string; usage?: { server_tool_use?: { web_search_requests?: number } } };
 
 function abortAfter(ms: number) {
   const controller = new AbortController();
@@ -144,6 +145,100 @@ async function searchArbeitnow(terms: string[]): Promise<LeadJob[]> {
   });
 }
 
+function searchPrompt(profile: CandidateProfile, germanyTerms: string[], irelandTerms: string[]) {
+  const p = profile as Record<string, unknown>;
+  const countryProfiles = p.countryProfiles as Record<string, unknown> | undefined;
+  const germany = countryProfiles?.germany || {};
+  const ireland = countryProfiles?.ireland || {};
+  return `You are a senior technical recruiter and evidence-first job-market researcher. Find current, real, full-time job openings that can identify employers worth exploring for this candidate. You have live web search; you MUST use it. Do not answer from memory and do not return a search plan.
+
+SEARCH ALLOCATION
+- Research Germany first and devote about 80% of search effort and results to Germany. Research Ireland with the remaining 20%.
+- Germany role families: ${germanyTerms.join(", ")}.
+- Ireland role families: ${irelandTerms.join(", ")}. Ireland is deliberately stricter: include only exceptional, direct fits, not generic data/IT roles.
+- Choose the search sites yourself based on the country, role family, and candidate profile. There is NO domain allowlist and no requirement to use any named website. Search broadly across suitable job boards, specialist technical boards, professional networks, Glassdoor, local repositories, and company career pages when that helps verify an opening. Prefer direct, current listing pages over snippets and stale reposts. A company careers page is useful as a destination, but it is not a substitute for a job-board or repository lead.
+
+CANDIDATE EVIDENCE
+${JSON.stringify({ experienceSummary: p.experienceSummary, achievements: p.achievements, skills: p.skills, education: p.education, certifications: p.certifications, Germany: germany, Ireland: ireland }).slice(0, 11500)}
+
+RESEARCH RULES
+1. Return only listings that you can substantiate from a live search result/page. Capture the actual listing URL, employer name, exact title, country/location, job board, and the evidence that makes the opening relevant. Never fabricate a URL, employer, requirement, or job fact.
+2. Include only full-time employment. Exclude internships, graduate schemes that are explicitly internships, working-student/Werkstudent roles, part-time roles, freelance/contract-only gigs, and expired/closed listings. If full-time status cannot be verified from listing evidence, exclude it.
+3. Germany: include roles with German requirements up to B2, roles requiring no German, or roles where the German requirement is unstated. Exclude C1/C2/native/fluent German requirements. Prefer roles plausibly accessible to a candidate finishing an M.Sc. and available from March 2027; distinguish seniority requirements rather than assuming them.
+4. Ireland: include only strong fits for Applied AI/LLM/NLP/ML/research engineering or unusually close data-engineering work that clearly matches the candidate's production data-platform experience. Apply a high bar; return zero rather than padding with weak matches.
+5. Relevance means evidence in the job description/title aligns with the candidate's actual work: applied LLM/QLoRA/RAG/NLP research; Python/PyTorch; data pipelines using Spark, BigQuery, Airflow/Cloud Composer; regulated data governance/lineage; production software/healthcare data; or closely related engineering. Treat a merely keyword-adjacent role as a lower-confidence company lead and say why.
+6. Search broadly enough to identify employers, but avoid duplicate reposts. Prefer recent open listings and record posting date if visible. Do not claim an application deadline or current status unless visible.
+7. For each employer, provide its official company URL and careers URL only when verified. If unavailable, use an empty string. Preserve the board listing URL separately.
+8. Return at most 24 Germany and 6 Ireland listings, with approximately an 80/20 result balance when strong Irish fits exist. Do not invent Irish results to satisfy a quota. Do not ask the candidate questions.
+
+OUTPUT CONTRACT
+Return ONLY valid JSON, no Markdown fences or prose:
+{"jobs":[{"title":"","company":"","country":"Germany|Ireland","location":"","description":"Short factual evidence from the listing, max 900 chars","url":"https://...","source":"Job board name","datePosted":"ISO date or empty","companyUrl":"https://... or empty","careerUrl":"https://... or empty","employmentType":"Full-time","germanRequirement":"up to B2|unspecified|C1+ required","relevance":"Brief evidence-based connection to candidate","fit":"strong|possible"}]}
+Every returned job must have employmentType verified as full-time, a valid direct listing URL, and a credible board source. Include no entries that violate these rules.`;
+}
+
+async function claudeSearchLeads(profile: CandidateProfile, germanyTerms: string[], irelandTerms: string[]) {
+  const key = process.env.CLAUDE_API_KEY || "";
+  if (!key) throw new Error("Claude API key is not configured");
+  const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: searchPrompt(profile, germanyTerms, irelandTerms) }];
+  let response: SearchResponse | null = null;
+  let searchesUsed = 0;
+  for (let turn = 0; turn < 4; turn += 1) {
+    const remainingSearches = Math.max(0, 10 - searchesUsed);
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-haiku-4-5-20251001", max_tokens: 6000, messages,
+        ...(remainingSearches > 0 ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: remainingSearches }] } : {}),
+      }),
+      signal: AbortSignal.timeout(120000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 280);
+      throw new Error(`Claude web search returned HTTP ${res.status}${detail ? `: ${detail}` : ""}`);
+    }
+    response = await res.json() as SearchResponse;
+    searchesUsed += response.usage?.server_tool_use?.web_search_requests || 0;
+    if (response.stop_reason !== "pause_turn") break;
+    messages.push({ role: "assistant", content: response.content || [] });
+  }
+  const text = response?.content?.filter((block) => block.type === "text").map((block) => block.text || "").join("\n") || "";
+  const json = text.match(/\{[\s\S]*\}/)?.[0];
+  if (!json) throw new Error("Claude web search returned no structured job list");
+  const parsed = JSON.parse(json) as { jobs?: Record<string, unknown>[] };
+  const jobs: LeadJob[] = [];
+  const notes: string[] = [];
+  for (const entry of parsed.jobs || []) {
+    const country = entry.country === "Ireland" ? "Ireland" : entry.country === "Germany" ? "Germany" : null;
+    const rawUrl = String(entry.url || "").trim();
+    const url = /^https:\/\//i.test(rawUrl) ? absoluteUrl(rawUrl, rawUrl) : "";
+    const company = plain(entry.company);
+    const title = plain(entry.title);
+    const source = plain(entry.source);
+    const employmentType = plain(entry.employmentType);
+    const evidence = plain(entry.description);
+    const fit = String(entry.fit || "").toLowerCase();
+    if (!country || !url || !company || !title || !source || !/full[ -]?time|vollzeit/i.test(employmentType) || /intern|praktikum|werkstudent|working student|part[- ]?time/i.test(`${title} ${employmentType}`)) continue;
+    if (country === "Germany" && /c1\+ required/i.test(String(entry.germanRequirement || ""))) continue;
+    if (country === "Ireland" && fit !== "strong") continue;
+    const rawCompanyUrl = String(entry.companyUrl || "").trim();
+    const rawCareerUrl = String(entry.careerUrl || "").trim();
+    const companyUrl = /^https:\/\//i.test(rawCompanyUrl) ? absoluteUrl(rawCompanyUrl, rawCompanyUrl) : "";
+    const careerUrl = /^https:\/\//i.test(rawCareerUrl) ? absoluteUrl(rawCareerUrl, rawCareerUrl) : "";
+    jobs.push({
+      title, company, country, location: plain(entry.location), description: evidence,
+      url, source, datePosted: plain(entry.datePosted), companyUrl, careerUrl,
+      employmentType, relevance: plain(entry.relevance),
+    });
+    if (jobs.length >= 30) break;
+  }
+  const usedSources = [...new Set(jobs.map((job) => job.source))];
+  notes.push(`Claude live web search: ${jobs.length} verified full-time job-board leads${usedSources.length ? ` (${usedSources.join(", ")})` : ""}.`);
+  if (jobs.length === 0) notes.push("Claude live web search found no listings meeting the full-time and fit criteria; checking structured board feeds as fallback.");
+  return { jobs, notes };
+}
+
 function searchUrl(source: typeof SOURCES[number], term: string) { return source.url(term); }
 
 async function searchPage(source: typeof SOURCES[number], term: string): Promise<LeadJob[]> {
@@ -161,46 +256,51 @@ export async function discoverCompanyLeads(profile: CandidateProfile) {
   const terms = roleTerms(profile);
   const germanyTerms = terms.slice(0, 4);
   const irelandTerms = [terms.find((term) => /ai|machine learning|data engineer/i.test(term)) || terms[0] || "AI engineer"];
-  const tasks: Promise<SourceResult>[] = [];
-  const labels: string[] = [];
-  const addSource = (label: string, task: Promise<LeadJob[]>) => {
-    labels.push(label);
-    tasks.push(task.then((jobs) => ({ jobs, label })));
-  };
-  addSource("Arbeitnow Germany", searchArbeitnow(germanyTerms));
-  for (const term of germanyTerms) {
-    addSource(`Bundesagentur: ${term}`, searchBundesagentur(term));
-    for (const source of SOURCES.filter((entry) => entry.country === "Germany")) {
-      addSource(`${source.name}: ${term}`, searchPage(source, `${term} full-time`));
-    }
-  }
-  for (const term of irelandTerms) {
-    for (const source of SOURCES.filter((entry) => entry.country === "Ireland")) {
-      addSource(`${source.name}: ${term}`, searchPage(source, `full-time ${term}`));
-    }
-  }
-  const settled = await Promise.allSettled(tasks);
   const raw: LeadJob[] = [];
   const sourceNotes: string[] = [];
-  settled.forEach((result, index) => {
-    const label = labels[index] || "Job board";
-    if (result.status === "fulfilled") {
-      raw.push(...result.value.jobs);
-      if (result.value.jobs.length === 0) sourceNotes.push(`${result.value.label}: no extractable listings returned.`);
-    } else {
-      const error = result.reason instanceof Error ? result.reason.message : "request failed";
-      sourceNotes.push(`${label} unavailable: ${error.slice(0, 160)}`);
-      console.warn("Discovery source failed", { source: label, error: error.slice(0, 160) });
+  try {
+    const liveSearch = await claudeSearchLeads(profile, germanyTerms, irelandTerms);
+    raw.push(...liveSearch.jobs);
+    sourceNotes.push(...liveSearch.notes);
+  } catch (error) {
+    const note = error instanceof Error ? error.message.slice(0, 180) : "unknown search error";
+    sourceNotes.push(`Claude live web search unavailable: ${note}. Used structured board feeds as fallback.`);
+    console.warn("Claude live job search failed", { error: note });
+  }
+  if (!raw.length) {
+    const tasks: Promise<SourceResult>[] = [];
+    const labels: string[] = [];
+    const addSource = (label: string, task: Promise<LeadJob[]>) => {
+      labels.push(label);
+      tasks.push(task.then((jobs) => ({ jobs, label })));
+    };
+    addSource("Arbeitnow Germany", searchArbeitnow(germanyTerms));
+    for (const term of germanyTerms) {
+      addSource(`Bundesagentur: ${term}`, searchBundesagentur(term));
+      for (const source of SOURCES.filter((entry) => entry.country === "Germany")) addSource(`${source.name}: ${term}`, searchPage(source, `${term} full-time`));
     }
-  });
+    for (const term of irelandTerms) for (const source of SOURCES.filter((entry) => entry.country === "Ireland")) addSource(`${source.name}: ${term}`, searchPage(source, `full-time ${term}`));
+    const settled = await Promise.allSettled(tasks);
+    settled.forEach((result, index) => {
+      const label = labels[index] || "Job board";
+      if (result.status === "fulfilled") {
+        raw.push(...result.value.jobs);
+        if (!result.value.jobs.length) sourceNotes.push(`${result.value.label}: no extractable listings returned.`);
+      } else {
+        const message = result.reason instanceof Error ? result.reason.message : "request failed";
+        sourceNotes.push(`${label} unavailable: ${message.slice(0, 160)}`);
+        console.warn("Discovery source failed", { source: label, error: message.slice(0, 160) });
+      }
+    });
+  }
   const grouped = new Map<string, CompanyLead>();
   raw.forEach((job) => {
     const key = `${job.country}:${job.company.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
     if (!job.company || !job.title) return;
-    const current = grouped.get(key) || { company: job.company, country: job.country, leads: [], companyUrl: job.companyUrl, careerUrl: careerUrlFromPosting(job.url), sources: [] };
+    const current = grouped.get(key) || { company: job.company, country: job.country, leads: [], companyUrl: job.companyUrl, careerUrl: job.careerUrl || careerUrlFromPosting(job.url), sources: [] };
     if (current.leads.length < 6 && !current.leads.some((item) => item.url === job.url)) current.leads.push(job);
     if (!current.companyUrl && job.companyUrl) current.companyUrl = job.companyUrl;
-    if (!current.careerUrl) current.careerUrl = careerUrlFromPosting(job.url);
+    if (!current.careerUrl) current.careerUrl = job.careerUrl || careerUrlFromPosting(job.url);
     if (!current.sources.includes(job.source)) current.sources.push(job.source);
     grouped.set(key, current);
   });

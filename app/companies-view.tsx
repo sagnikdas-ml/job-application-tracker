@@ -101,7 +101,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
   async function startDiscovery() {
     setDiscoveryLoading(true);
     setDiscoveryError("");
-    setDiscoveryRun({ runId: "starting", status: "running", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), processed: 0, total: 0, phase: "Searching job boards in Germany and Ireland", estimateSeconds: 0 });
+    setDiscoveryRun({ runId: "starting", status: "running", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), processed: 0, total: 0, phase: "Claude is searching job boards across Germany and Ireland", estimateSeconds: 75 });
     setDiscoveryResults([]);
     try {
       const response = await fetch("/api/discovery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "start" }) });
