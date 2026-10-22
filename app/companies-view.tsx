@@ -73,9 +73,11 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
   const [track, setTrack] = useState("All AI");
   const [lane, setLane] = useState<Lane>("discover");
   const [discoveryRun, setDiscoveryRun] = useState<DiscoveryRun | null>(null);
+  const [discoveryRuns, setDiscoveryRuns] = useState<DiscoveryRun[]>([]);
   const [discoveryResults, setDiscoveryResults] = useState<DiscoveryResult[]>([]);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const discoveryLoadingRef = useRef(false);
+  const selectedRunIdRef = useRef("");
   const [discoveryError, setDiscoveryError] = useState("");
   const runDriver = useRef(false);
 
@@ -85,10 +87,13 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     try {
       while (true) {
         const response = await fetch("/api/discovery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", runId }) });
-        const data = await response.json() as { run?: DiscoveryRun; results?: DiscoveryResult[]; error?: string };
+        const data = await response.json() as { run?: DiscoveryRun; results?: DiscoveryResult[]; runs?: DiscoveryRun[]; error?: string };
         if (!response.ok) throw new Error(data.error || "Could not continue job discovery");
-        if (data.run) setDiscoveryRun(data.run);
-        if (data.results) setDiscoveryResults(data.results);
+        if (data.run && selectedRunIdRef.current === runId) {
+          setDiscoveryRun(data.run);
+          setDiscoveryRuns((old) => [data.run!, ...old.filter((run) => run.runId !== data.run!.runId)]);
+        }
+        if (data.results && selectedRunIdRef.current === runId) setDiscoveryResults(data.results);
         if (!data.run || data.run.status !== "running") break;
         await new Promise((resolve) => window.setTimeout(resolve, 250));
       }
@@ -101,12 +106,15 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     let active = true;
     async function refreshDiscovery() {
       try {
-        const response = await fetch("/api/discovery", { cache: "no-store" });
-        const data = await response.json() as { run?: DiscoveryRun | null; results?: DiscoveryResult[] };
+        const runId = selectedRunIdRef.current;
+        const response = await fetch(`/api/discovery${runId ? `?runId=${encodeURIComponent(runId)}` : ""}`, { cache: "no-store" });
+        const data = await response.json() as { run?: DiscoveryRun | null; results?: DiscoveryResult[]; runs?: DiscoveryRun[] };
         if (!response.ok) return;
         if (active && !discoveryLoadingRef.current) {
           setDiscoveryRun(data.run || null);
           setDiscoveryResults(data.results || []);
+          setDiscoveryRuns(data.runs || []);
+          selectedRunIdRef.current = data.run?.runId || "";
           if (data.run?.status === "running") void driveDiscovery(data.run.runId);
         }
       } catch { /* Discovery storage may not yet be enabled in Apps Script. */ }
@@ -116,21 +124,40 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     return () => { active = false; window.clearInterval(timer); };
   }, [driveDiscovery]);
 
+  async function selectDiscoveryRun(runId: string) {
+    selectedRunIdRef.current = runId;
+    setDiscoveryError("");
+    try {
+      const response = await fetch(`/api/discovery?runId=${encodeURIComponent(runId)}`, { cache: "no-store" });
+      const data = await response.json() as { run?: DiscoveryRun | null; results?: DiscoveryResult[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "Could not load this search");
+      setDiscoveryRun(data.run || null);
+      setDiscoveryResults(data.results || []);
+      if (data.run?.status === "running") void driveDiscovery(data.run.runId);
+    } catch (error) {
+      setDiscoveryError(error instanceof Error ? error.message : "Could not load this search");
+    }
+  }
+
   async function startDiscovery() {
     discoveryLoadingRef.current = true;
     setDiscoveryLoading(true);
     setDiscoveryError("");
+    selectedRunIdRef.current = "";
     setDiscoveryRun({ runId: "starting", status: "running", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), processed: 0, total: 0, phase: "Claude is finding likely-fit employers in Germany and Ireland", estimateSeconds: 75 });
     setDiscoveryResults([]);
     try {
       const response = await fetch("/api/discovery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "start" }) });
-      const data = await response.json() as { run?: DiscoveryRun; results?: DiscoveryResult[]; error?: string };
+      const data = await response.json() as { run?: DiscoveryRun; results?: DiscoveryResult[]; runs?: DiscoveryRun[]; error?: string };
       if (!response.ok || !data.run) throw new Error(data.error || "Could not start job discovery");
       setDiscoveryRun(data.run);
       setDiscoveryResults(data.results || []);
+      selectedRunIdRef.current = data.run.runId;
+      setDiscoveryRuns((old) => [data.run!, ...(data.runs || old).filter((run) => run.runId !== data.run!.runId)]);
       if (data.run.status === "running") void driveDiscovery(data.run.runId);
     } catch (error) {
       setDiscoveryError(error instanceof Error ? error.message : "Could not start job discovery");
+      selectedRunIdRef.current = "";
       setDiscoveryRun(null);
     } finally { discoveryLoadingRef.current = false; setDiscoveryLoading(false); }
   }
@@ -192,6 +219,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     <section className="discovery-panel" aria-label="On-demand job discovery">
       <div className="discovery-heading"><div><p className="eyebrow">On-demand search · Germany + Ireland</p><h2>Find employers likely to hire your profile</h2><p>Search for strong-fit companies, including funded startups and scaleups, then check their career pages for full-time roles.</p></div><button className="discovery-start" onClick={startDiscovery} disabled={discoveryLoading || discoveryRun?.status === "running"}>{discoveryLoading ? "Starting search…" : discoveryRun?.status === "running" ? "Search in progress" : "Find employers ↗"}</button></div>
       <div className="discovery-source-line"><span>80% Germany · 20% Ireland (very strong fits)</span><span>Funded startups, scaleups & established companies</span><span>Career-page roles: full-time only · Germany: up to B2 German</span></div>
+      {discoveryRuns.length > 1 && <label className="discovery-history"><span>Search history</span><select value={discoveryRun?.runId || ""} onChange={(event) => void selectDiscoveryRun(event.target.value)}><option value="" disabled>Select a saved search</option>{discoveryRuns.map((run) => <option key={run.runId} value={run.runId}>{new Date(run.startedAt).toLocaleString()} · {run.total} companies · {run.status}</option>)}</select></label>}
       {discoveryError && <p className="quest-error" role="alert">{discoveryError}</p>}
       {discoveryRun && <div className="discovery-progress-wrap">
         <div className="discovery-progress-copy"><strong>{discoveryRun.phase}</strong><span>{discoveryRun.status === "running" ? estimateLabel(discoveryRun.estimateSeconds) : discoveryRun.status === "complete" ? "Run complete" : "Run stopped"}</span></div>
