@@ -38,9 +38,8 @@ export async function POST(request: Request) {
       const now = new Date().toISOString();
       const run: DiscoveryRun = {
         runId: crypto.randomUUID(), status: candidates.length ? "running" : "complete", startedAt: now, updatedAt: now,
-        processed: 0, total: candidates.length, phase: candidates.length ? "Claude search complete; preparing company exploration" : "No employer leads met the search criteria",
+        processed: 0, total: candidates.length, phase: candidates.length ? "Employer search complete; preparing careers checks" : "No companies returned by employer search",
         estimateSeconds: candidates.length * 18, candidates, sourceNotes,
-        warning: !process.env.CLAUDE_API_KEY ? "Claude API key is not configured; results will use rules-based matching." : undefined
       };
       await sheets({ action: "saveDiscoveryRun", run });
       const data = await sheets({ action: "getDiscoveryRun", runId: run.runId });
