@@ -103,7 +103,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     discoveryLoadingRef.current = true;
     setDiscoveryLoading(true);
     setDiscoveryError("");
-    setDiscoveryRun({ runId: "starting", status: "running", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), processed: 0, total: 0, phase: "Claude is searching job boards across Germany and Ireland", estimateSeconds: 75 });
+    setDiscoveryRun({ runId: "starting", status: "running", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), processed: 0, total: 0, phase: "Claude is finding likely-fit employers in Germany and Ireland", estimateSeconds: 75 });
     setDiscoveryResults([]);
     try {
       const response = await fetch("/api/discovery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "start" }) });
@@ -173,15 +173,15 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
     </section>
 
     <section className="discovery-panel" aria-label="On-demand job discovery">
-      <div className="discovery-heading"><div><p className="eyebrow">On-demand search · Germany + Ireland</p><h2>Find roles worth a closer look</h2><p>Search job boards, explore company career pages, and rank probable roles against your CV profile.</p></div><button className="discovery-start" onClick={startDiscovery} disabled={discoveryLoading || discoveryRun?.status === "running"}>{discoveryLoading ? "Starting search…" : discoveryRun?.status === "running" ? "Search in progress" : "Run job discovery ↗"}</button></div>
-      <div className="discovery-source-line"><span>80% Germany</span><span>20% Ireland</span><span>Glassdoor company context</span><span>Full-time roles only</span><span>Germany: up to B2 German</span><span>Ireland: very strong fits only</span></div>
+      <div className="discovery-heading"><div><p className="eyebrow">On-demand search · Germany + Ireland</p><h2>Find employers likely to hire your profile</h2><p>Search for strong-fit companies, including funded startups and scaleups, then check their career pages for full-time roles.</p></div><button className="discovery-start" onClick={startDiscovery} disabled={discoveryLoading || discoveryRun?.status === "running"}>{discoveryLoading ? "Starting search…" : discoveryRun?.status === "running" ? "Search in progress" : "Find employers ↗"}</button></div>
+      <div className="discovery-source-line"><span>80% Germany</span><span>20% Ireland · very strong fits</span><span>Funded startups, scaleups & established employers</span><span>Career-page roles: full-time only</span><span>Germany: up to B2 German</span><span>Glassdoor company context</span></div>
       {discoveryError && <p className="quest-error" role="alert">{discoveryError}</p>}
       {discoveryRun && <div className="discovery-progress-wrap">
         <div className="discovery-progress-copy"><strong>{discoveryRun.phase}</strong><span>{discoveryRun.status === "running" ? estimateLabel(discoveryRun.estimateSeconds) : discoveryRun.status === "complete" ? "Run complete" : "Run stopped"}</span></div>
         <div className="discovery-progress" role="progressbar" aria-valuenow={discoveryRun.processed} aria-valuemin={0} aria-valuemax={Math.max(discoveryRun.total, 1)} aria-label="Job discovery progress"><i style={{ width: `${discoveryRun.total ? Math.round(discoveryRun.processed / discoveryRun.total * 100) : discoveryRun.status === "running" ? 8 : 100}%` }} /></div>
         <small>{discoveryRun.processed} of {discoveryRun.total} companies explored</small>
         {discoveryRun.warning && <small className="discovery-warning">{discoveryRun.warning}</small>}
-        {discoveryRun.sourceNotes?.length ? <details className="discovery-excluded"><summary>{discoveryRun.sourceNotes.length} job-board source notes</summary>{discoveryRun.sourceNotes.map((note) => <div key={note}><span>{note}</span></div>)}</details> : null}
+        {discoveryRun.sourceNotes?.length ? <details className="discovery-excluded"><summary>{discoveryRun.sourceNotes.length} search notes</summary>{discoveryRun.sourceNotes.map((note) => <div key={note}><span>{note}</span></div>)}</details> : null}
         {discoveryRun.error && <small className="discovery-warning">{discoveryRun.error}</small>}
       </div>}
       {discoveryResults.length > 0 && <div className="discovery-results"><div className="discovery-results-heading"><div><p className="eyebrow">Explored companies</p><h3>{discoveryResults.length} companies from this run</h3></div><span>{discoveryResults.reduce((total, result) => total + result.roles.filter((role) => role.status === "matched").length, 0)} probable roles</span></div>
@@ -194,7 +194,7 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
           {matchedRoles.length > 0 ? <div className="discovery-role-list">{matchedRoles.map((role) => <div className="discovery-role" key={`${role.url}-${role.title}`}><div><a href={role.url} target="_blank" rel="noreferrer">{role.title} ↗</a><span>{[role.location, role.source, role.germanRequirement !== "unspecified" ? `German ${role.germanRequirement}` : ""].filter(Boolean).join(" · ")}</span><p>{role.reason}</p></div><strong>{role.score}%</strong></div>)}</div> : <p className="discovery-no-role">No strong matching full-time roles found on accessible pages. Keep this company on your radar.</p>}
           {excludedRoles.length > 0 && <details className="discovery-excluded"><summary>{excludedRoles.length} excluded or low-fit listing{excludedRoles.length === 1 ? "" : "s"} saved</summary>{excludedRoles.map((role) => <div key={`${role.url}-${role.title}`}><a href={role.url} target="_blank" rel="noreferrer">{role.title} ↗</a><span>{role.reason}</span></div>)}</details>}
           {result.warning && <small className="discovery-warning">{result.warning}</small>}
-          <small className="discovery-sources">Sources: {result.sources.join(" · ")}</small>
+          <small className="discovery-sources">Sources: {result.sources.map((source, index) => <span key={`${source}-${index}`}>{index ? " · " : ""}{/^https:\/\//i.test(source) ? <a href={source} target="_blank" rel="noreferrer">Source {index + 1} ↗</a> : source}</span>)}</small>
         </article>;
         })}
       </div>}
