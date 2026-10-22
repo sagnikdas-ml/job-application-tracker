@@ -128,7 +128,7 @@ function absoluteUrl(value: string, base: string) {
   } catch { return ""; }
 }
 
-function searchPrompt(profile: CandidateProfile, germanyTerms: string[], irelandTerms: string[]) {
+function searchPrompt(profile: CandidateProfile, germanyTerms: string[], irelandTerms: string[], knownCompanies: string[]) {
   const p = profile as Record<string, unknown>;
   const countryProfiles = p.countryProfiles as Record<string, unknown> | undefined;
   const germany = countryProfiles?.germany || {};
@@ -138,6 +138,7 @@ function searchPrompt(profile: CandidateProfile, germanyTerms: string[], ireland
 SEARCH ALLOCATION
 - Find up to 12 employers in Germany and 3 in Ireland. Devote about 80% of search effort and results to Germany, 20% to Ireland. Ireland is deliberately stricter: include only exceptional, direct profile fits.
 - Germany role families: ${germanyTerms.join(", ")}. Ireland role families: ${irelandTerms.join(", ")}.
+- Never return any company in this previously discovered list: ${JSON.stringify(knownCompanies.slice(0, 250))}. Find different employers. If a company has multiple subsidiaries or aliases, treat it as already discovered when it is clearly the same parent company.
 - Choose research sites yourself; there is no domain allowlist or required website. Search company careers sites, job boards, professional networks, Glassdoor, startup/funding directories, accelerator or VC portfolios, and credible business news. Search for employers whose teams, products, and hiring patterns fit the candidate, including funded startups and scaleups. Funding is a useful prioritization signal, not a requirement. Established employers are also eligible. Do not require a job-board posting as the entry ticket.
 
 CANDIDATE EVIDENCE
@@ -174,10 +175,10 @@ const SEARCH_OUTPUT_SCHEMA = {
   required: ["companies"], additionalProperties: false,
 };
 
-async function claudeSearchCompanies(profile: CandidateProfile, germanyTerms: string[], irelandTerms: string[]) {
+async function claudeSearchCompanies(profile: CandidateProfile, germanyTerms: string[], irelandTerms: string[], knownCompanies: string[]) {
   const key = process.env.CLAUDE_API_KEY || "";
   if (!key) throw new Error("Claude API key is not configured");
-  const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: searchPrompt(profile, germanyTerms, irelandTerms) }];
+  const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: searchPrompt(profile, germanyTerms, irelandTerms, knownCompanies) }];
   let response: SearchResponse | null = null;
   let searchesUsed = 0;
   for (let turn = 0; turn < 4; turn += 1) {
@@ -205,12 +206,15 @@ async function claudeSearchCompanies(profile: CandidateProfile, germanyTerms: st
   const parsed = parseSearchJson(response?.content);
   const candidates: CompanyLead[] = [];
   let rejected = 0;
+  let repeats = 0;
   for (const entry of parsed.companies || []) {
     const country = entry.country === "Ireland" ? "Ireland" : entry.country === "Germany" ? "Germany" : null;
     const company = plain(entry.name);
+    const companyKey = company.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const companyUrl = /^https:\/\//i.test(String(entry.companyUrl || "")) ? absoluteUrl(String(entry.companyUrl), String(entry.companyUrl)) : "";
     const careerUrl = /^https:\/\//i.test(String(entry.careerUrl || "")) ? absoluteUrl(String(entry.careerUrl), String(entry.careerUrl)) : "";
     if (!country || !company || (!companyUrl && !careerUrl)) { rejected += 1; continue; }
+    if (knownCompanies.some((known) => known.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === companyKey)) { repeats += 1; continue; }
     const sources = Array.isArray(entry.sources) ? entry.sources.map(plain).filter(Boolean).slice(0, 5) : [];
     candidates.push({ company, country, leads: [], companyUrl, careerUrl, sources, relevance: plain(entry.relevance), hiringEvidence: plain(entry.hiringEvidence), fundingEvidence: plain(entry.fundingEvidence) });
   }
@@ -219,7 +223,7 @@ async function claudeSearchCompanies(profile: CandidateProfile, germanyTerms: st
   const germany = [...unique.values()].filter((item) => item.country === "Germany").slice(0, 12);
   const ireland = [...unique.values()].filter((item) => item.country === "Ireland").slice(0, 3);
   const result = [...germany, ...ireland];
-  const notes = [`Claude employer search: ${searchesUsed} web searches; ${result.length} companies accepted (${germany.length} Germany, ${ireland.length} Ireland)${rejected ? `; ${rejected} skipped for missing verified company/careers links` : ""}.`];
+  const notes = [`Claude employer search: ${searchesUsed} web searches; ${result.length} new companies accepted (${germany.length} Germany, ${ireland.length} Ireland)${repeats ? `; ${repeats} previously discovered companies removed` : ""}${rejected ? `; ${rejected} skipped for missing verified company/careers links` : ""}.`];
   if (!result.length) notes.push("No employer candidates returned; this run did not establish that no suitable employers exist.");
   return { candidates: result, notes };
 }
@@ -229,14 +233,14 @@ function roleTerms(profile: CandidateProfile) {
   return Array.isArray(terms) ? terms.map(String) : ["AI engineer", "data engineer", "machine learning engineer"];
 }
 
-export async function discoverCompanyLeads(profile: CandidateProfile) {
+export async function discoverCompanyLeads(profile: CandidateProfile, previouslyDiscovered: string[] = []) {
   const terms = roleTerms(profile);
   const germanyTerms = terms.slice(0, 6);
   const irelandTerms = [...new Set(terms.filter((term) => /applied ai|ai engineer|llm|nlp|machine learning|research engineer|data engineer/i.test(term)))].slice(0, 4);
   if (!irelandTerms.length) irelandTerms.push(terms[0] || "AI engineer");
   const sourceNotes: string[] = [];
   try {
-    const liveSearch = await claudeSearchCompanies(profile, germanyTerms, irelandTerms);
+    const liveSearch = await claudeSearchCompanies(profile, germanyTerms, irelandTerms, previouslyDiscovered);
     sourceNotes.push(...liveSearch.notes);
     return { candidates: liveSearch.candidates, sourceNotes };
   } catch (error) {
