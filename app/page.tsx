@@ -83,26 +83,12 @@ const STATUS_GROUPS: { label: string; statuses: string[] }[] = [
 ];
 
 const APPLICATION_SOURCES = [
-  "LinkedIn",
-  "GermanTechJobs",
-  "Arbeitnow",
-  "EnglishJobs.de",
-  "Berlin Startup Jobs",
-  "StepStone Germany",
-  "Indeed Germany",
-  "XING Jobs",
-  "Bundesagentur für Arbeit",
-  "Make it in Germany",
   "Company website",
-  "Referral",
-  "Recruiter",
-  "Foorilla",
-  "Glassdoor",
-  "Wellfound (AngelList)",
-  "Welcome to the Jungle",
-  "Otta",
-  "Monster",
-  "Other",
+  "LinkedIn",
+  "Foorila",
+  "EnglishJobs",
+  "Indeed",
+  "Others",
 ];
 
 const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
@@ -476,12 +462,15 @@ function ApplicationModal({ application, defaultCompany, onClose, onSave, busy, 
     const { extractJobDescription } = await import("../lib/jd-extract");
     const extracted = extractJobDescription(notes.value);
     const labels: Record<string, string> = { company: "company", position: "position", city: "city", workMode: "work mode", salaryRange: "salary", contactEmail: "contact email", jobUrl: "job URL" };
+    const filled: string[] = [];
     for (const [key, value] of Object.entries(extracted)) {
       const field = form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement | null;
-      if (field && value) field.value = value;
+      if (field && value && !field.value.trim()) {
+        field.value = value;
+        filled.push(labels[key]);
+      }
     }
-    const found = Object.keys(extracted).map((key) => labels[key]);
-    setExtractionMessage(found.length ? `Filled ${found.join(", ")}. Review before saving.` : "No reliable fields found. Try labelled lines such as Company:, Role:, and Location:.");
+    setExtractionMessage(filled.length ? `Filled ${filled.join(", ")}. Review before saving.` : Object.keys(extracted).length ? "Found details, but those fields already have values. Clear a field to refill it." : "No reliable fields found. Try labelled lines such as Company:, Role:, and Location:.");
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -498,9 +487,9 @@ function ApplicationModal({ application, defaultCompany, onClose, onSave, busy, 
             <label><span>Company name *</span><input name="company" list="company-suggestions" defaultValue={application?.company || defaultCompany || ""} placeholder="e.g. Siemens" required autoFocus /></label>
             <label><span>Position name *</span><input name="position" list="role-suggestions" defaultValue={application?.position || ""} placeholder="e.g. AI Engineer" required /></label>
             <label><span>City *</span><input name="city" list="city-suggestions" defaultValue={application?.city || ""} placeholder="e.g. Nuremberg" required /></label>
-            <label><span>Work mode</span><select name="workMode" defaultValue={application?.workMode || "Hybrid"}><option>Hybrid</option><option>On-site</option><option>Remote</option></select></label>
+            <label><span>Work mode</span><select name="workMode" defaultValue={application?.workMode || ""}><option value="">Select work mode</option><option>Hybrid</option><option>On-site</option><option>Remote</option></select></label>
             <label><span>Status</span><select name="status" defaultValue={application?.status || "Applied"}><StatusOptions /></select></label>
-            <label><span>Application source</span><select name="source" defaultValue={application?.source || "LinkedIn"}>{application?.source && !APPLICATION_SOURCES.includes(application.source) && <option>{application.source}</option>}{APPLICATION_SOURCES.map((source) => <option key={source}>{source}</option>)}</select></label>
+            <fieldset className="source-selector wide"><legend>Application source</legend><div className="source-options">{APPLICATION_SOURCES.map((source) => <label key={source}><input type="radio" name="source" value={source === "Others" && application?.source && !APPLICATION_SOURCES.includes(application.source) ? application.source : source} defaultChecked={source === (application?.source || "Company website") || source === "Others" && Boolean(application?.source && !APPLICATION_SOURCES.includes(application.source))} /><span>{source}</span></label>)}</div></fieldset>
             {editing && <label><span>Application date *</span><input name="appliedAt" type="date" defaultValue={dateInputValue(application!.appliedAt)} required /></label>}
             <label className="wide"><span>Job posting URL</span><input name="jobUrl" type="url" defaultValue={application?.jobUrl || ""} placeholder="https://…" /></label>
             <label><span>Salary range</span><input name="salaryRange" defaultValue={application?.salaryRange || ""} placeholder="e.g. €65k–€78k" /></label>
