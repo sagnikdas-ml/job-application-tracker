@@ -7,9 +7,9 @@ A private, Cloudflare Worker-compatible job application portal styled to match t
 - Company, position, city, work mode, source, job URL, salary range, contact details, notes, and status
 - An application timestamp created automatically by Google Apps Script
 - Status changes from Applied through interview stages, offer/selected, rejected, or withdrawn
-- Follow-up history, last follow-up date, and the next 14-day follow-up date
+- Contact history and a Gone cold view with eight levels beginning at 30 days without a recorded touch
 - Applications by German and Irish city on switchable country maps, plus totals per company
-- In-app and browser reminders after 14 quiet days
+- In-app and browser reminders after 30 days without a recorded touch
 - Optional daily reminder emails from Apps Script
 
 ## Run locally
@@ -42,6 +42,6 @@ The Vinext/Vite output is Cloudflare Worker-compatible ESM. No Cloudflare variab
 
 Applications, follow-ups, and company preferences are stored in the existing Google Sheet. Company preferences use a `CompanyDecisions` tab, created automatically by the updated Apps Script. Update the existing Apps Script deployment using [these instructions](google-apps-script/README.md#updating-an-already-deployed-script) before using company preferences. Cloudflare stores the application code and serves the authenticated API; it needs no D1, KV, or R2 storage bindings.
 
-Earlier company discoveries remain in the existing `DiscoveryRuns` and `DiscoveryResults` tabs. The read-only Companies view merges their saved fit, hiring, funding, source and role details with the guide and application history through the existing Apps Script actions. The **Form details** section stores editable copy-and-paste values in this browser's local storage. Neither feature needs an Apps Script change. Germany uses résumé versions 26a and 26b; the international versions are 26c. The company guide also includes Ireland and Netherlands employers with public evidence of visa or relocation support; eligibility must be checked for each role.
+Earlier company discoveries remain in the existing `DiscoveryRuns` and `DiscoveryResults` tabs. The read-only Companies view merges their saved fit, hiring, funding, source and role details with the guide and application history through the existing Apps Script actions. The **Form details** section stores editable copy-and-paste values in this browser's local storage. Neither feature needs an Apps Script change. Germany uses résumé versions 26a and 26b; the international versions are 26c. The company guide also includes Ireland and Netherlands employers selected for résumé fit. Sponsorship or permit evidence is shown where verified; eligibility must be checked for each role.
 
 The briefcase favicon adapts Tabler Icons’ MIT-licensed [Briefcase 2](https://tabler.io/icons/icon/briefcase-2) glyph to the portal palette.

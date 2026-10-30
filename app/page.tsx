@@ -111,7 +111,7 @@ const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "map", label: "Map", icon: "⌖" },
   { id: "companies", label: "Companies", icon: "◫" },
   { id: "details", label: "Form details", icon: "▣" },
-  { id: "followups", label: "Follow-ups", icon: "↗" },
+  { id: "followups", label: "Gone cold", icon: "❄" },
 ];
 
 const DEMO_APPLICATIONS: Application[] = [
@@ -384,6 +384,20 @@ function followUpAge(application: Application) {
   return daysSince(application.lastFollowUpAt || application.appliedAt);
 }
 
+function coldnessOf(application: Application) {
+  if (isTerminal(application.status)) return { label: "Closed", level: "closed", days: 0 };
+  const days = followUpAge(application);
+  if (days >= 60) return { label: "Chilled — ghosted", level: "chilled", days };
+  if (days >= 58) return { label: "Frozen", level: "frozen", days };
+  if (days >= 55) return { label: "Icy", level: "icy", days };
+  if (days >= 50) return { label: "Frosty", level: "frosty", days };
+  if (days >= 45) return { label: "Colder", level: "colder", days };
+  if (days >= 40) return { label: "Cold", level: "cold", days };
+  if (days >= 35) return { label: "Cooler", level: "cooler", days };
+  if (days >= 30) return { label: "Cool", level: "cool", days };
+  return { label: "—", level: "none", days };
+}
+
 function PasswordWall({ onUnlock }: { onUnlock: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -424,7 +438,7 @@ function PasswordWall({ onUnlock }: { onUnlock: () => void }) {
         <div className="lock-icon">✦</div>
         <p className="eyebrow">Private workspace</p>
         <h2 id="lock-title">The hunt stays personal.</h2>
-        <p>Enter your portal password to see applications, follow-ups, and the map.</p>
+        <p>Enter your portal password to see applications, contact history, and the map.</p>
         <form onSubmit={submit}>
           <label htmlFor="portal-password">Portal password</label>
           <div className="password-field">
@@ -517,14 +531,14 @@ function FollowUpModal({ application, onClose, onSave, busy }: { application: Ap
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="modal followup-modal" role="dialog" aria-modal="true" aria-labelledby="followup-title">
-        <div className="modal-head"><div><p className="eyebrow">Keep the thread warm</p><h2 id="followup-title">Log a follow-up</h2><p>{application.company} · {application.position}</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button></div>
+        <div className="modal-head"><div><p className="eyebrow">Contact history</p><h2 id="followup-title">Log a touch</h2><p>{application.company} · {application.position}</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button></div>
         <form onSubmit={submit}>
           <div className="form-grid">
             <label><span>Date</span><input type="date" name="occurredAt" defaultValue={localDate} required /></label>
             <label><span>Method</span><select name="method" defaultValue="Email"><option>Email</option><option>LinkedIn</option><option>Call</option><option>Interview thank-you</option><option>Other</option></select></label>
             <label className="wide"><span>What happened?</span><textarea name="notes" rows={4} placeholder="Sent a short note and reiterated interest…" /></label>
           </div>
-          <div className="modal-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Logging…" : "Log follow-up"} <span>↗</span></button></div>
+          <div className="modal-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Logging…" : "Log touch"} <span>↗</span></button></div>
         </form>
       </section>
     </div>
@@ -549,7 +563,8 @@ function JobDetailModal({ application, onClose, onEdit }: { application: Applica
           <div><dt>Source</dt><dd>{application.source || "—"}</dd></div>
           <div><dt>Salary range</dt><dd>{application.salaryRange || "—"}</dd></div>
           <div><dt>Applied</dt><dd>{formatDate(application.appliedAt)}</dd></div>
-          <div><dt>Last follow-up</dt><dd>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Not yet"}</dd></div>
+          <div><dt>Last touch</dt><dd>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Not yet"}</dd></div>
+          <div><dt>Coldness</dt><dd><span className="coldness-chip" data-level={coldnessOf(application).level}>{coldnessOf(application).label}</span></dd></div>
           <div><dt>Contact</dt><dd>{application.contactName || "—"}{application.contactEmail ? ` · ${application.contactEmail}` : ""}</dd></div>
         </dl>
         <div className="detail-notes">
@@ -573,20 +588,22 @@ function ApplicationsTable({ applications, onStatus, onFollowUp, onView, onEdit,
   return (
     <div className="table-scroll">
       <table className="applications-table">
-        <thead><tr><th>Company / role</th><th>Location</th><th>Applied</th><th>Last touch</th>{showUpdatedAt && <th>Last changed</th>}<th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Company / role</th><th>Location</th><th>Applied</th><th>Last touch</th><th>Coldness</th>{showUpdatedAt && <th>Last changed</th>}<th>Status</th><th>Actions</th></tr></thead>
         <tbody>{applications.map((application) => {
           const age = followUpAge(application);
-          const overdue = age >= 14 && !isTerminal(application.status);
+          const overdue = age >= 30 && !isTerminal(application.status);
           const changedDays = daysSince(application.updatedAt);
+          const coldness = coldnessOf(application);
           return <tr key={application.id}>
             <td><button type="button" className="company-cell company-cell-button" onClick={() => onView(application)} aria-label={`View details for ${application.company} · ${application.position}`}><span className="company-avatar">{application.company.slice(0, 1).toUpperCase()}</span><div><strong>{application.company}</strong><span>{application.position}</span></div></button></td>
             <td><strong className="location-name">{application.city}</strong><span className="cell-subtext">{application.workMode || "—"}</span></td>
             <td><strong>{formatDate(application.appliedAt)}</strong><span className="cell-subtext">{daysSince(application.appliedAt)} days ago</span></td>
             <td><strong className={overdue ? "overdue-text" : ""}>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Not yet"}</strong><span className="cell-subtext">{overdue ? `${age} days · overdue` : `${age} days ago`}</span></td>
+            <td><span className="coldness-chip" data-level={coldness.level}>{coldness.label}</span>{!isTerminal(application.status) && <span className="cell-subtext">{coldness.days}d since last touch</span>}</td>
             {showUpdatedAt && <td><strong>{formatDateTime(application.updatedAt)}</strong><span className="cell-subtext">{changedDays === 0 ? "Today" : `${changedDays} day${changedDays === 1 ? "" : "s"} ago`}</span></td>}
             <td><StatusSelect application={application} onChange={onStatus} /></td>
             <td><div className="application-actions">
-              {!isTerminal(application.status) && <button className="nudge-button" type="button" onClick={() => onFollowUp(application)}>↗ <span>Follow up</span></button>}
+              {!isTerminal(application.status) && <button className="nudge-button" type="button" onClick={() => onFollowUp(application)}>↗ <span>Log touch</span></button>}
               {onEdit && <button className="edit-record" type="button" onClick={() => onEdit(application)} aria-label={`Edit ${application.company} · ${application.position}`}>✎ <span>Edit</span></button>}
               {onDelete && <button className="delete-record" type="button" onClick={() => onDelete(application)} aria-label={`Delete ${application.company} · ${application.position}`}>⌫ <span>Delete</span></button>}
             </div></td>
@@ -672,14 +689,14 @@ function Overview({ applications, allApplications, overdue, onStatus, onFollowUp
   const conversations = applications.filter((application) => ["Recruiter Screen", "Interview", "Technical Challenge", "Final Round"].includes(application.status)).length;
   return <>
     <section className="page-intro"><div><p className="eyebrow">Job command centre</p><h1>Make the next move count.</h1><p>One calm place for every application, conversation, and well-timed nudge.</p></div><button className="button primary add-top" onClick={onAdd}>＋ New application</button></section>
-    {showAlertNudge && <section className="alert-nudge"><span>♩</span><p>Turn on browser alerts to get notified when applications need a follow-up.</p><button className="text-button" onClick={onEnableAlerts}>Enable alerts <span>→</span></button></section>}
+    {showAlertNudge && <section className="alert-nudge"><span>♩</span><p>Turn on browser alerts for applications that reach 30 days without contact.</p><button className="text-button" onClick={onEnableAlerts}>Enable alerts <span>→</span></button></section>}
     <section className="stats-grid">
       <article className="stat-card"><div><span className="stat-icon">▤</span><small>Still in motion</small></div><strong className="motion-count"><span>{String(active).padStart(2, "0")}</span><i>/</i><small>{String(allApplications.length).padStart(2, "0")}</small></strong><p>Active / all applications to date <span>↗</span></p></article>
       <article className="stat-card"><div><span className="stat-icon violet">⌁</span><small>In conversation</small></div><strong>{String(conversations).padStart(2, "0")}</strong><p>Recruiter to final round</p></article>
-      <article className="stat-card attention"><div><span className="stat-icon amber">↗</span><small>Need a nudge</small></div><strong>{String(overdue.length).padStart(2, "0")}</strong><p>Quiet for 14+ days</p></article>
+      <article className="stat-card attention"><div><span className="stat-icon amber">❄</span><small>Gone cold</small></div><strong>{String(overdue.length).padStart(2, "0")}</strong><p>30+ days since last touch</p></article>
       <WeeklyMomentumCard applications={allApplications} onOpen={onOpenMomentum} />
     </section>
-    {overdue.length > 0 && <section className="reminder-banner"><span className="reminder-bell">♩</span><div><strong>{overdue.length} {overdue.length === 1 ? "application has" : "applications have"} gone quiet.</strong><p>A thoughtful follow-up can move a conversation back to the top of the inbox.</p></div><button onClick={onViewFollowups}>Review follow-ups <span>→</span></button></section>}
+    {overdue.length > 0 && <section className="reminder-banner"><span className="reminder-bell">❄</span><div><strong>{overdue.length} {overdue.length === 1 ? "application has" : "applications have"} gone cold.</strong><p>Review the oldest pending applications and decide whether to log a touch.</p></div><button onClick={onViewFollowups}>Review cold applications <span>→</span></button></section>}
     <section className="panel table-panel">
       <div className="panel-head"><div><p className="eyebrow">The pipeline</p><h2>Recent applications</h2></div><button className="text-button" onClick={onAdd}>＋ Add another</button></div>
       <ApplicationsTable applications={applications.slice(0, 6)} onStatus={onStatus} onFollowUp={onFollowUp} onView={onView} />
@@ -738,14 +755,14 @@ function MapView({ applications }: { applications: Application[] }) {
 }
 
 function FollowUpsView({ applications, onFollowUp, onEnableAlerts }: { applications: Application[]; onFollowUp: (application: Application) => void; onEnableAlerts: () => void }) {
-  const candidates = applications.filter((application) => !isTerminal(application.status)).sort((a, b) => followUpAge(b) - followUpAge(a));
+  const candidates = applications.filter((application) => !isTerminal(application.status) && followUpAge(application) >= 30).sort((a, b) => followUpAge(b) - followUpAge(a));
   return <>
-    <section className="page-intro"><div><p className="eyebrow">Keep the thread warm</p><h1>A nudge at the right time.</h1><p>Applications become due after 14 quiet days, measured from the last follow-up—or the application date if you have not followed up yet.</p></div><button className="button secondary" onClick={onEnableAlerts}>♩ Enable browser alerts</button></section>
+    <section className="page-intro"><div><p className="eyebrow">Gone cold</p><h1>Applications waiting for a response.</h1><p>Coldness begins after 30 days without a recorded touch. The clock runs from your last touch, or the application date if none is recorded.</p></div><button className="button secondary" onClick={onEnableAlerts}>♩ Enable browser alerts</button></section>
     <section className="followup-grid">{candidates.map((application) => {
-      const age = followUpAge(application); const overdue = age >= 14;
-      return <article className={`followup-card ${overdue ? "is-overdue" : ""}`} key={application.id}><div className="followup-top"><span className="company-avatar large">{application.company.slice(0, 1)}</span><span className={`due-chip ${overdue ? "overdue" : "calm"}`}>{overdue ? `${age - 13}d overdue` : `Due in ${14 - age}d`}</span></div><h3>{application.company}</h3><p>{application.position}</p><div className="followup-meta"><span><small>Last touch</small><strong>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "Never followed up"}</strong></span><span><small>Status</small><strong>{statusLabel(application.status)}</strong></span></div><button onClick={() => onFollowUp(application)}>Log follow-up <span>↗</span></button></article>;
+      const coldness = coldnessOf(application);
+      return <article className="followup-card is-overdue" data-level={coldness.level} key={application.id}><div className="followup-top"><span className="company-avatar large">{application.company.slice(0, 1)}</span><span className="coldness-chip" data-level={coldness.level}>{coldness.label}</span></div><h3>{application.company}</h3><p>{application.position}</p><div className="followup-meta"><span><small>Last touch</small><strong>{application.lastFollowUpAt ? formatDate(application.lastFollowUpAt) : "No touch recorded"}</strong></span><span><small>Days without contact</small><strong>{coldness.days} days</strong></span><span><small>Status</small><strong>{statusLabel(application.status)}</strong></span></div><button onClick={() => onFollowUp(application)}>Log touch <span>↗</span></button></article>;
     })}</section>
-    {!candidates.length && <section className="panel empty-page"><span>✓</span><h2>Inbox zero, job-hunt edition.</h2><p>No active applications need a follow-up.</p></section>}
+    {!candidates.length && <section className="panel empty-page"><span>✓</span><h2>No applications have gone cold.</h2><p>Active applications appear here after 30 days without a recorded touch.</p></section>}
   </>;
 }
 
@@ -859,7 +876,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     if (!loading && (syncState === "live" || syncState === "cached")) writeApplicationCache(applications);
   }, [applications, loading, syncState]);
 
-  const overdue = useMemo(() => applications.filter((application) => !isTerminal(application.status) && followUpAge(application) >= 14).sort((a, b) => followUpAge(b) - followUpAge(a)), [applications]);
+  const overdue = useMemo(() => applications.filter((application) => !isTerminal(application.status) && followUpAge(application) >= 30).sort((a, b) => followUpAge(b) - followUpAge(a)), [applications]);
   const sortedApplications = useMemo(() => [...applications].sort((a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime() || a.id.localeCompare(b.id)), [applications]);
   // Overview must stay independent of whatever is typed into the Applications tab's search/filter.
   const overviewApplications = useMemo(() => sortedApplications.filter((application) => !isRejected(application.status)), [sortedApplications]);
@@ -872,7 +889,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     if (!loading && overdue.length && "Notification" in window && Notification.permission === "granted") {
       const key = `notified-${new Date().toISOString().slice(0, 10)}`;
       if (!sessionStorage.getItem(key)) {
-        new Notification("Job applications need a nudge", { body: `${overdue.length} ${overdue.length === 1 ? "application has" : "applications have"} been quiet for at least two weeks.` });
+        new Notification("Job applications have gone cold", { body: `${overdue.length} ${overdue.length === 1 ? "application has" : "applications have"} had no recorded touch for at least 30 days.` });
         sessionStorage.setItem(key, "1");
       }
     }
@@ -969,13 +986,13 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       } else {
         const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "followUp", ...payload, occurredAt }) });
         const data = await response.json() as ApiResponse;
-        if (!response.ok) throw new Error(data.error || "Could not log follow-up");
+        if (!response.ok) throw new Error(data.error || "Could not log touch");
         if (!data.application) throw new Error("Storage returned no application");
         setApplications((current) => current.map((application) => application.id === payload.applicationId ? data.application! : application));
       }
       setFollowUpTarget(null);
-      showToast(demoMode ? "Follow-up logged in this preview" : "Follow-up logged in Google Sheets");
-    } catch (error) { showToast(error instanceof Error ? error.message : "Could not log follow-up"); }
+      showToast(demoMode ? "Touch logged in this preview" : "Touch logged in Google Sheets");
+    } catch (error) { showToast(error instanceof Error ? error.message : "Could not log touch"); }
     finally { setBusy(false); }
   }
 
@@ -1019,7 +1036,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         {loading ? <LoadingProgress progress={loadingProgress} label={loadingLabel} /> : <>
           {view === "overview" && <Overview applications={overviewApplications} allApplications={applications} overdue={overdue} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onAdd={openCreateApplication} onViewFollowups={() => setView("followups")} onOpenMomentum={() => setView("momentum")} showAlertNudge={notificationPermission === "default"} onEnableAlerts={enableAlerts} />}
           {view === "momentum" && <MomentumView applications={applications} onBack={() => setView("overview")} />}
-          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, edit, delete, update a status, or log a follow-up here.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onEdit={openEditApplication} onDelete={setDeleteTarget} showUpdatedAt /></section></>}
+          {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, edit, delete, update a status, or log a touch here.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onEdit={openEditApplication} onDelete={setDeleteTarget} showUpdatedAt /></section></>}
           {view === "map" && <MapView applications={applications} />}
           {view === "companies" && <CompaniesView applications={applications} onApply={openCompanyApplication} celebration={companyCelebration} onCelebrationDone={() => setCompanyCelebration(null)} demoMode={demoMode} />}
           {view === "details" && <FormDetailsView />}
