@@ -3,9 +3,10 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import CompaniesView from "./companies-view";
+import FormDetailsView from "./form-details-view";
 import { catalogMatch, normalizeCompanyName } from "../lib/company-catalog";
 
-type View = "overview" | "applications" | "map" | "companies" | "followups" | "momentum";
+type View = "overview" | "applications" | "map" | "companies" | "followups" | "momentum" | "details";
 type AuthState = "checking" | "locked" | "unlocked";
 type SyncState = "loading" | "syncing" | "live" | "cached" | "demo";
 
@@ -109,6 +110,7 @@ const NAV_ITEMS: { id: View; label: string; icon: string }[] = [
   { id: "applications", label: "Applications", icon: "▤" },
   { id: "map", label: "Map", icon: "⌖" },
   { id: "companies", label: "Companies", icon: "◫" },
+  { id: "details", label: "Form details", icon: "▣" },
   { id: "followups", label: "Follow-ups", icon: "↗" },
 ];
 
@@ -450,6 +452,23 @@ function StatusOptions() {
 
 function ApplicationModal({ application, defaultCompany, onClose, onSave, busy, companyOptions, positionOptions }: { application?: Application | null; defaultCompany?: string; onClose: () => void; onSave: (application: Partial<Application>) => Promise<void>; busy: boolean; companyOptions: string[]; positionOptions: string[] }) {
   const editing = Boolean(application);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [extractionMessage, setExtractionMessage] = useState("");
+  async function extractFromNotes() {
+    const form = formRef.current;
+    const notes = form?.elements.namedItem("notes") as HTMLTextAreaElement | null;
+    if (!form || !notes?.value.trim()) { setExtractionMessage("Paste a job description first."); return; }
+    setExtractionMessage("Extracting from the pasted JD…");
+    const { extractJobDescription } = await import("../lib/jd-extract");
+    const extracted = extractJobDescription(notes.value);
+    const labels: Record<string, string> = { company: "company", position: "position", city: "city", workMode: "work mode", salaryRange: "salary", contactEmail: "contact email", jobUrl: "job URL" };
+    for (const [key, value] of Object.entries(extracted)) {
+      const field = form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement | null;
+      if (field && value) field.value = value;
+    }
+    const found = Object.keys(extracted).map((key) => labels[key]);
+    setExtractionMessage(found.length ? `Filled ${found.join(", ")}. Review before saving.` : "No reliable fields found. Try labelled lines such as Company:, Role:, and Location:.");
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -460,7 +479,7 @@ function ApplicationModal({ application, defaultCompany, onClose, onSave, busy, 
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="modal application-modal" role="dialog" aria-modal="true" aria-labelledby="new-application-title">
         <div className="modal-head"><div><p className="eyebrow">{editing ? "Record maintenance" : "A fresh possibility"}</p><h2 id="new-application-title">{editing ? "Edit application" : "Add an application"}</h2>{editing && <p>{application!.company} · applied {formatDate(application!.appliedAt)}</p>}</div><button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button></div>
-        <form onSubmit={submit}>
+        <form ref={formRef} onSubmit={submit}>
           <div className="form-grid">
             <label><span>Company name *</span><input name="company" list="company-suggestions" defaultValue={application?.company || defaultCompany || ""} placeholder="e.g. Siemens" required autoFocus /></label>
             <label><span>Position name *</span><input name="position" list="role-suggestions" defaultValue={application?.position || ""} placeholder="e.g. AI Engineer" required /></label>
@@ -473,8 +492,9 @@ function ApplicationModal({ application, defaultCompany, onClose, onSave, busy, 
             <label><span>Salary range</span><input name="salaryRange" defaultValue={application?.salaryRange || ""} placeholder="e.g. €65k–€78k" /></label>
             <label><span>Contact name</span><input name="contactName" defaultValue={application?.contactName || ""} placeholder="Recruiter or hiring manager" /></label>
             <label className="wide"><span>Contact email</span><input name="contactEmail" type="email" defaultValue={application?.contactEmail || ""} placeholder="name@company.com" /></label>
-            <label className="wide"><span>Job description / notes</span><textarea name="notes" rows={3} defaultValue={application?.notes || ""} placeholder="Paste the JD, referral context, preparation notes…" /></label>
+            <label className="wide"><span>Job description / notes</span><textarea name="notes" rows={5} defaultValue={application?.notes || ""} placeholder="Paste the JD, referral context, preparation notes…" /></label>
           </div>
+          <div className="jd-extract-row"><button className="button ghost" type="button" onClick={() => void extractFromNotes()}>Extract from JD</button><span role="status">{extractionMessage || "Local rules and deterministic NLP; review extracted fields before saving."}</span></div>
           <datalist id="company-suggestions">{companyOptions.map((name) => <option key={name} value={name} />)}</datalist>
           <datalist id="role-suggestions">{positionOptions.map((name) => <option key={name} value={name} />)}</datalist>
           <datalist id="city-suggestions">{CITY_SUGGESTIONS.map((name) => <option key={name} value={name} />)}</datalist>
@@ -992,7 +1012,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   }
 
   return <div className="portal" id="top">
-    <aside className="sidebar"><Brand /><div className="sidebar-copy"><p className="eyebrow">Job command centre</p><h2>Make the next move count.</h2></div><nav aria-label="Portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label}{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="sheet-status"><i className={syncState === "live" ? "live" : syncState === "syncing" ? "syncing" : "demo"} /><div><strong>{syncState === "live" ? "Google Sheets live" : syncState === "syncing" ? "Refreshing Sheets…" : syncState === "cached" ? "Last synced data" : "Preview data"}</strong><span>{syncState === "live" ? "Changes save automatically" : syncState === "syncing" ? "Dashboard is ready" : syncState === "cached" ? "Will retry on next visit" : "Connect the script to sync"}</span></div></div><button className="logout-button" onClick={logout}>↙ Lock portal</button></div></aside>
+    <aside className="sidebar"><Brand /><div className="sidebar-copy"><p className="eyebrow">Job command centre</p><h2>Make the next move count.</h2></div><nav aria-label="Portal navigation">{NAV_ITEMS.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label}{item.id === "followups" && overdue.length > 0 && <b>{overdue.length}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="sheet-status" role="status" aria-live="polite"><div className="traffic-light" aria-hidden="true"><i className={`red ${syncState === "cached" || syncState === "demo" ? "on" : ""}`} /><i className={`yellow ${syncState === "loading" || syncState === "syncing" ? "on" : ""}`} /><i className={`green ${syncState === "live" ? "on" : ""}`} /></div><div><strong>{syncState === "live" ? "Google Sheets connected" : syncState === "cached" || syncState === "demo" ? "Google Sheets pull failed" : "Loading Google Sheets"}</strong><span>{syncState === "live" ? "Latest data loaded" : syncState === "cached" ? "Showing last synced data" : syncState === "demo" ? "Showing preview data" : "Pulling applications…"}</span></div></div><button className="logout-button" onClick={logout}>↙ Lock portal</button></div></aside>
     <main className="main-content">
       <header className="mobile-header"><Brand /><button onClick={openCreateApplication}>＋</button></header>
       <div className="content-wrap">
@@ -1002,6 +1022,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
           {view === "applications" && <><section className="page-intro"><div><p className="eyebrow">The full pipeline</p><h1>Every application, one table.</h1><p>Search, filter, edit, delete, update a status, or log a follow-up here.</p></div><button className="button primary add-top" onClick={openCreateApplication}>＋ New application</button></section><section className="panel table-panel all-applications"><div className="filters"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, role, or city…" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><StatusOptions /></select><span>{filtered.length} results</span><button className="button ghost download-csv" type="button" onClick={() => downloadApplicationsCsv(filtered)} disabled={!filtered.length}>⭳ Download CSV</button></div><ApplicationsTable applications={filtered} onStatus={updateStatus} onFollowUp={setFollowUpTarget} onView={setDetailTarget} onEdit={openEditApplication} onDelete={setDeleteTarget} showUpdatedAt /></section></>}
           {view === "map" && <MapView applications={applications} />}
           {view === "companies" && <CompaniesView applications={applications} onApply={openCompanyApplication} celebration={companyCelebration} onCelebrationDone={() => setCompanyCelebration(null)} demoMode={demoMode} />}
+          {view === "details" && <FormDetailsView />}
           {view === "followups" && <FollowUpsView applications={applications} onFollowUp={setFollowUpTarget} onEnableAlerts={enableAlerts} />}
         </>}
       </div>

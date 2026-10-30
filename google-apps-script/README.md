@@ -26,4 +26,4 @@ When you change `Code.gs` after it's already deployed (e.g. adding a new allowed
 
 This keeps the same URL and token, so nothing in the Worker needs to change.
 
-Company preferences are stored in a `CompanyDecisions` tab in this same Google Sheet. Publish a new version of the existing deployment after adding company-decision or job-discovery actions. Run `setup()` once after updating this file so all new tabs and headers are initialized. The job-discovery API stores one compact candidate profile, checkpointed runs, and per-company results here. No Cloudflare database is used.
+Company preferences are stored in a `CompanyDecisions` tab in this same Google Sheet. The existing `DiscoveryRuns` and `DiscoveryResults` tabs remain available for historical company research through the current Apps Script actions. The browser-only Form details section needs no Apps Script change. No Cloudflare database is used.
