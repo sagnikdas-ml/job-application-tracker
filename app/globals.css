@@ -440,6 +440,13 @@ tr:hover .company-avatar, .followup-card:hover .company-avatar { transform: rota
 .form-grid label { display: grid; gap: 7px; }
 .form-grid label.wide { grid-column: 1 / -1; }
 .form-grid label > span { font-size: 10px; font-weight: 750; }
+.source-selector { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; }
+.source-selector legend { margin-bottom: 8px; font-size: 10px; font-weight: 750; }
+.source-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.form-grid .source-options label { display: flex; align-items: center; gap: 6px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 999px; background: #faf9f6; cursor: pointer; }
+.form-grid .source-options label:has(input:checked) { border-color: var(--accent); background: #edece8; }
+.form-grid .source-options input[type="radio"] { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
+.form-grid .source-options span { font-size: 11px; font-weight: 650; }
 .form-grid input, .form-grid select, .form-grid textarea { width: 100%; padding: 11px 12px; color: var(--ink); font-size: 12px; border: 1px solid var(--line); border-radius: 10px; outline: 0; background: #faf9f6; transition: border .18s, box-shadow .18s, transform .18s; }
 .form-grid input:focus, .form-grid select:focus, .form-grid textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(75,82,89,.1); transform: translateY(-1px); }
 .form-grid textarea { resize: vertical; }
