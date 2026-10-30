@@ -20,7 +20,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-For local Claude matching, put a **rotated** Claude API key on one line in the root `.key` file. The file is ignored by Git and is read only by the local development launcher. Do not reuse a key that has been pasted into chat. Without a key, discovery still runs with rules-based matching. For a deployed Worker, configure `CLAUDE_API_KEY` with `npx wrangler secret put CLAUDE_API_KEY`.
+The Companies view includes a German guide with researched additions and reads earlier discoveries from the existing Sheet. It does not use an AI service. Paste a job description into an application and choose **Extract from JD** to fill fields using local deterministic NLP and labelled-field rules.
 
 The fixed fallback portal password is stored in the Worker-only auth module as requested. The portal uses an HTTP-only 12-hour session cookie; the password is not included in the browser JavaScript bundle.
 
@@ -42,6 +42,6 @@ The Vinext/Vite output is Cloudflare Worker-compatible ESM. No Cloudflare variab
 
 Applications, follow-ups, and company preferences are stored in the existing Google Sheet. Company preferences use a `CompanyDecisions` tab, created automatically by the updated Apps Script. Update the existing Apps Script deployment using [these instructions](google-apps-script/README.md#updating-an-already-deployed-script) before using company preferences. Cloudflare stores the application code and serves the authenticated API; it needs no D1, KV, or R2 storage bindings.
 
-On-demand job discovery stores its candidate profile, run checkpoints, and results in `CandidateProfile`, `DiscoveryRuns`, and `DiscoveryResults` tabs. After updating `google-apps-script/Code.gs`, run `setup()` once to create the tabs, then publish a new version of the existing deployment. The Companies page searches public job-board pages in Germany and Ireland, explores accessible employer career pages and ATS boards, and adds Glassdoor company context links. It filters out internships, working-student roles, part-time roles, and roles that do not state full-time; excluded and low-fit listings remain saved with their reason. Germany searches reject explicit C1-or-higher German requirements; Ireland uses a higher fit threshold. The local CV PDFs are stored under `.private/cv/`, ignored by Git, and are not sent with each matching request; only the compact profile seeded in Sheets is used for matching.
+Earlier company discoveries remain in the existing `DiscoveryRuns` and `DiscoveryResults` tabs. The read-only Companies view merges their saved fit, hiring, funding, source and role details with the guide and application history through the existing Apps Script actions. The **Form details** section stores editable copy-and-paste values in this browser's local storage. Neither feature needs an Apps Script change. Germany uses résumé versions 26a and 26b; the international versions are 26c. No Ireland or Netherlands companies were added in this pass.
 
 The briefcase favicon adapts Tabler Icons’ MIT-licensed [Briefcase 2](https://tabler.io/icons/icon/briefcase-2) glyph to the portal palette.

@@ -1,5 +1,5 @@
 import { isAuthorized } from "../../../lib/auth";
-import { COMPANY_CATALOG, normalizeCompanyName } from "../../../lib/company-catalog";
+import { normalizeCompanyName } from "../../../lib/company-catalog";
 import { readCompanyDecisions, setCompanyDecision } from "../../../lib/company-decisions";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +21,7 @@ export async function POST(request: Request) {
   let body: { company?: unknown; dismissed?: unknown };
   try { body = await request.json(); } catch { return Response.json({ error: "Invalid request" }, { status: 400, headers }); }
   const key = typeof body.company === "string" ? normalizeCompanyName(body.company) : "";
-  const company = COMPANY_CATALOG.find((entry) => normalizeCompanyName(entry.name) === key);
-  if (!company || typeof body.dismissed !== "boolean") return Response.json({ error: "Invalid company decision" }, { status: 400, headers });
+  if (!key || key.length > 200 || typeof body.dismissed !== "boolean") return Response.json({ error: "Invalid company decision" }, { status: 400, headers });
   try {
     return Response.json({ dismissed: await setCompanyDecision(key, body.dismissed) }, { headers });
   } catch (error) {

@@ -1,101 +1,57 @@
 import { isAuthorized } from "../../../lib/auth";
 import { callAppsScript } from "../../../lib/apps-script";
-import { CompanyResult, DiscoveryRun, discoverCompanyLeads, INITIAL_CANDIDATE_PROFILE, processCompany } from "../../../lib/discovery";
 
 export const dynamic = "force-dynamic";
 
-const headers = { "Cache-Control": "private, no-store" };
-type ApiResponse = { ok?: boolean; run?: DiscoveryRun | null; runs?: Partial<DiscoveryRun>[]; results?: CompanyResult[]; profile?: Record<string, unknown> | null; companies?: { company?: unknown }[]; error?: string };
-
-async function sheets(payload: Record<string, unknown>) {
-  const response = await callAppsScript(payload, false, 25_000);
-  if (response.status !== 200) throw new Error(String(response.data.error || "Google Sheets could not save discovery data"));
-  return response.data as ApiResponse;
-}
-
+// Historical discoveries stay in the existing Sheet. This endpoint only reads them.
 export async function GET(request: Request) {
+  const headers = { "Cache-Control": "private, no-store" };
   if (!(await isAuthorized(request))) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
   try {
-    const runId = new URL(request.url).searchParams.get("runId") || "";
-    const [data, history] = await Promise.all([
-      sheets({ action: "getDiscoveryRun", runId }),
-      sheets({ action: "listDiscoveryRuns" }),
+    const [listing, history] = await Promise.all([
+      callAppsScript({ action: "listDiscoveredCompanies" }, true),
+      callAppsScript({ action: "listDiscoveryRuns" }, true),
     ]);
-    return Response.json({ run: data.run || null, results: data.results || [], runs: history.runs || [] }, { headers });
-  } catch (error) {
-    console.error("Could not load discovery data", error);
-    return Response.json({ error: error instanceof Error ? error.message : "Could not load discovery data" }, { status: 503, headers });
-  }
-}
-
-export async function POST(request: Request) {
-  if (!(await isAuthorized(request))) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
-  let body: { action?: unknown; runId?: unknown };
-  try { body = await request.json(); } catch { return Response.json({ error: "Invalid request" }, { status: 400, headers }); }
-
-  try {
-    if (body.action === "start") {
-      let profile = (await sheets({ action: "getCandidateProfile" })).profile;
-      if (!profile) profile = (await sheets({ action: "saveCandidateProfile", profile: INITIAL_CANDIDATE_PROFILE })).profile || INITIAL_CANDIDATE_PROFILE as unknown as Record<string, unknown>;
-      const history = await sheets({ action: "listDiscoveredCompanies" });
-      const previouslyDiscovered = Array.isArray(history.companies)
-        ? history.companies.map((entry) => String(entry.company || "")).filter(Boolean)
-        : [];
-      const { candidates, sourceNotes } = await discoverCompanyLeads(profile as typeof INITIAL_CANDIDATE_PROFILE, previouslyDiscovered);
-      const now = new Date().toISOString();
-      const run: DiscoveryRun = {
-        runId: crypto.randomUUID(), status: candidates.length ? "running" : "complete", startedAt: now, updatedAt: now,
-        processed: 0, total: candidates.length, phase: candidates.length ? "Employer search complete; preparing careers checks" : "No companies returned by employer search",
-        estimateSeconds: candidates.length * 18, candidates, sourceNotes,
-      };
-      await sheets({ action: "saveDiscoveryRun", run });
-      const data = await sheets({ action: "getDiscoveryRun", runId: run.runId });
-      return Response.json({ run: data.run || run, results: data.results || [] }, { headers });
+    if (listing.status !== 200) throw new Error(String(listing.data.error || "Could not load saved companies"));
+    const companies = new Map<string, Record<string, unknown>>();
+    const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    for (const entry of Array.isArray(listing.data.companies) ? listing.data.companies : []) {
+      if (!entry || typeof entry !== "object") continue;
+      const item = entry as Record<string, unknown>;
+      const name = String(item.company || "").trim();
+      if (name) companies.set(key(name), item);
     }
-
-    if (body.action === "advance" && typeof body.runId === "string") {
-      const current = await sheets({ action: "getDiscoveryRun", runId: body.runId });
-      const run = current.run;
-      if (!run) return Response.json({ error: "Discovery run not found" }, { status: 404, headers });
-      if (run.status !== "running") return Response.json({ run, results: current.results || [] }, { headers });
-      const candidate = run.candidates[run.processed];
-      if (!candidate) {
-        run.status = "complete"; run.phase = "Discovery complete"; run.updatedAt = new Date().toISOString(); run.estimateSeconds = 0;
-        await sheets({ action: "saveDiscoveryRun", run });
-        const data = await sheets({ action: "getDiscoveryRun", runId: run.runId });
-        return Response.json({ run: data.run || run, results: data.results || [] }, { headers });
+    const runs = history.status === 200 && Array.isArray(history.data.runs) ? history.data.runs : [];
+    // Older deployments already expose each run with its candidates and saved role results.
+    // Load in small batches so this works without a new Apps Script deployment.
+    for (let offset = 0; offset < runs.length; offset += 8) {
+      const batch = runs.slice(offset, offset + 8) as { runId?: unknown }[];
+      const responses = await Promise.allSettled(batch.map((run) => callAppsScript({ action: "getDiscoveryRun", runId: String(run.runId || "") }, true)));
+      for (const response of responses) {
+        if (response.status !== "fulfilled" || response.value.status !== 200) continue;
+        const data = response.value.data;
+        const run = data.run && typeof data.run === "object" ? data.run as Record<string, unknown> : {};
+        for (const candidate of Array.isArray(run.candidates) ? run.candidates : []) {
+          if (!candidate || typeof candidate !== "object") continue;
+          const item = candidate as Record<string, unknown>;
+          const name = String(item.company || "").trim();
+          if (!name) continue;
+          const previous = companies.get(key(name)) || {};
+          companies.set(key(name), { ...item, ...previous, company: name, country: item.country || previous.country });
+        }
+        for (const result of Array.isArray(data.results) ? data.results : []) {
+          if (!result || typeof result !== "object") continue;
+          const item = result as Record<string, unknown>;
+          const name = String(item.company || "").trim();
+          if (!name) continue;
+          const previous = companies.get(key(name)) || {};
+          companies.set(key(name), { ...previous, company: name, careerUrl: previous.careerUrl || item.careerUrl, companyContext: previous.companyContext || item.companyContext, roles: previous.roles || item.roles, sources: previous.sources || item.sources, outcome: previous.outcome || item.outcome });
+        }
       }
-
-      const started = Date.now();
-      run.phase = `Exploring ${candidate.company}'s careers portal`;
-      run.updatedAt = new Date().toISOString();
-      await sheets({ action: "saveDiscoveryRun", run });
-      let profile = (await sheets({ action: "getCandidateProfile" })).profile;
-      if (!profile) profile = INITIAL_CANDIDATE_PROFILE as unknown as Record<string, unknown>;
-      let result: CompanyResult;
-      try {
-        result = await processCompany(run.runId, candidate, profile as typeof INITIAL_CANDIDATE_PROFILE);
-      } catch (error) {
-        result = { runId: run.runId, company: candidate.company, country: candidate.country, careerUrl: candidate.careerUrl || candidate.companyUrl || "", glassdoorUrl: `https://www.glassdoor.com/Search/results.htm?keyword=${encodeURIComponent(candidate.company)}`, companyContext: "Could not complete career-site exploration during this run.", roles: [], sources: candidate.sources, exploredAt: new Date().toISOString(), outcome: "Exploration failed", warning: error instanceof Error ? error.message : "Unknown exploration error" };
-      }
-      await sheets({ action: "saveDiscoveryResult", result });
-      const results = [...(current.results || []), result];
-      run.processed += 1;
-      run.updatedAt = new Date().toISOString();
-      const elapsedPerCompany = (Date.now() - started) / 1000;
-      const previousAverage = run.processed > 1 ? (run.estimateSeconds / Math.max(1, run.total - (run.processed - 1))) : elapsedPerCompany;
-      const average = run.processed === 1 ? elapsedPerCompany : (previousAverage * (run.processed - 1) + elapsedPerCompany) / run.processed;
-      run.estimateSeconds = Math.ceil(Math.max(0, run.total - run.processed) * Math.max(4, average));
-      if (run.processed >= run.total) { run.status = "complete"; run.phase = "Discovery complete"; run.estimateSeconds = 0; }
-      else run.phase = `Explored ${candidate.company}; ${run.total - run.processed} companies remaining`;
-      if (result.warning && !run.warning) run.warning = result.warning;
-      await sheets({ action: "saveDiscoveryRun", run });
-      return Response.json({ run, results }, { headers });
     }
-
-    return Response.json({ error: "Unsupported discovery action" }, { status: 400, headers });
+    return Response.json({ companies: [...companies.values()] }, { headers });
   } catch (error) {
-    console.error("Discovery request failed", error);
-    return Response.json({ error: error instanceof Error ? error.message : "Discovery request failed" }, { status: 503, headers });
+    console.error("Could not load saved discoveries", error);
+    return Response.json({ error: "Saved discoveries are temporarily unavailable" }, { status: 503, headers });
   }
 }
