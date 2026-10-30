@@ -10,6 +10,7 @@ type Celebration = { name: string; token: number } | null;
 type SavedCompany = { company: string; country?: string; companyUrl?: string; careerUrl?: string; relevance?: string; hiringEvidence?: string; fundingEvidence?: string; sources?: string[]; companyContext?: string; outcome?: string; roles?: { title: string; url: string; status: string; reason?: string }[] };
 
 function safeUrl(value?: string) { return value && /^https:\/\//i.test(value) ? value : ""; }
+function employerKey(value: string) { return normalizeCompanyName(value).replace(/\b(ireland|netherlands)\b/g, "").replace(/\s+/g, " ").trim(); }
 
 const TERMINAL = new Set(["Selected", "Withdrawn", "Rejected", "Rejected – Interview", "Rejected – Offer"]);
 const REGIONS = ["All cities", "Berlin", "Munich", "Cologne", "Heidelberg", "Hamburg", "Stuttgart", "Frankfurt", "Dublin", "Amsterdam", "Other cities"];
@@ -77,11 +78,11 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
   const appliedNames = useMemo(() => new Set(applications.map((application) => normalizeCompanyName(catalogMatch(application.company)?.name || application.company)).filter(Boolean)), [applications]);
   const records = useMemo<CompanyRecord[]>(() => {
     const guide: CatalogCompany[] = COMPANY_CATALOG.map((company) => ({ ...company }));
-    const known = new Set(guide.flatMap((company) => [company.name, ...(company.aliases || [])].map(normalizeCompanyName)));
+    const known = new Set(guide.flatMap((company) => [company.name, ...(company.aliases || [])].map(employerKey)));
     for (const saved of savedCompanies) {
-      const key = normalizeCompanyName(saved.company || "");
+      const key = employerKey(saved.company || "");
       if (!key) continue;
-      const existing = guide.find((company) => [company.name, ...(company.aliases || [])].some((name) => normalizeCompanyName(name) === key));
+      const existing = guide.find((company) => [company.name, ...(company.aliases || [])].some((name) => employerKey(name) === key));
       if (existing) {
         const research = [saved.relevance, saved.hiringEvidence, saved.fundingEvidence, saved.companyContext].filter(Boolean).join(" · ");
         if (research) existing.note = `${existing.note} · Earlier research: ${research}`;
@@ -95,13 +96,13 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
       known.add(key);
     }
     for (const application of applications) {
-      const key = normalizeCompanyName(application.company);
+      const key = employerKey(application.company);
       if (!key || known.has(key)) continue;
       guide.push({ name: application.company, city: application.city || "Germany", country: /\b(Dublin|Cork|Galway|Limerick)\b/i.test(application.city) ? "Ireland" : /\b(Amsterdam|Rotterdam|Utrecht|Eindhoven|The Hague)\b/i.test(application.city) ? "Netherlands" : "Germany", track: "Applied AI", website: `https://www.google.com/search?q=${encodeURIComponent(application.company + " careers")}`, source: "Company", note: "From your application history. Keep this employer visible even when no current opening is known.", origin: "application" });
       known.add(key);
     }
     return guide.map((company) => {
-      const matches = applications.filter((application) => normalizeCompanyName(application.company) === normalizeCompanyName(company.name) || catalogMatch(application.company)?.name === company.name);
+      const matches = applications.filter((application) => employerKey(application.company) === employerKey(company.name) || catalogMatch(application.company)?.name === company.name);
       const key = normalizeCompanyName(company.name);
       return { company, applications: matches, lane: (matches.length ? "explored" : dismissed.includes(key) ? "passed" : "discover") as Lane };
     }).filter((record) => !record.applications.some((application) => !TERMINAL.has(application.status)));
@@ -174,6 +175,6 @@ export default function CompaniesView({ applications, onApply, celebration, onCe
       </article>)}</div> : <div className="quest-empty"><span>✦</span><h3>{lane === "discover" && !query && region === "All cities" && track === "All AI" ? "All leads reviewed" : "No companies match these filters"}</h3><p>{lane === "discover" && !query && region === "All cities" && track === "All AI" ? "You have reached or reviewed every company in this guide." : "Try another city, focus, or search term."}</p></div>}
     </section>
 
-    <p className="quest-method">{demoMode && "Google Sheets is unavailable; the application counts shown here are sample data. "}{COMPANY_CATALOG.filter((company) => !company.country || company.country === "Germany").length} German companies and {COMPANY_CATALOG.filter((company) => company.country === "Ireland" || company.country === "Netherlands").length} sponsorship-screened international companies are in the guide. Earlier discoveries and companies with closed applications appear here too. Companies with open applications remain in Applications. Sponsorship varies by role and career pages can change.</p>
+    <p className="quest-method">{demoMode && "Google Sheets is unavailable; the application counts shown here are sample data. "}{COMPANY_CATALOG.filter((company) => !company.country || company.country === "Germany").length} German companies and {COMPANY_CATALOG.filter((company) => company.country === "Ireland" || company.country === "Netherlands").length} Ireland/Netherlands companies are in the guide. These employers fit your AI and data background; sponsorship evidence is shown where verified. Earlier discoveries and companies with closed applications appear here too. Companies with open applications remain in Applications. Check each role&apos;s current eligibility.</p>
   </div>;
 }
