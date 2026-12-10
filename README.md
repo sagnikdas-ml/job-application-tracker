@@ -1,47 +1,103 @@
 # Sagnik’s Job Hunt
 
-A private, Cloudflare Worker-compatible job application portal styled to match the visual language of [sagnikdas.com](https://sagnikdas.com): pale sky surfaces, indigo/cyan accents, editorial headings, compact mono labels, and playful motion.
+A private job-search command centre for a move to Europe. It runs as a Cloudflare Worker and stores everything in **Cloudflare D1**. The visual style follows [sagnikdas.com](https://sagnikdas.com).
 
-## What it tracks
+## What it does
 
-- Company, position, city, work mode, source, job URL, salary range, contact details, notes, and status
-- An application timestamp created automatically by Google Apps Script
-- Status changes from Applied through interview stages, offer/selected, rejected, or withdrawn
-- Contact history and a Gone cold view with eight levels beginning at 30 days without a recorded touch
-- Applications by German and Irish city on switchable country maps, plus totals per company
-- In-app and browser reminders after 30 days without a recorded touch
-- Optional daily reminder emails from Apps Script
+- **Today:** a prioritised queue of what to do now. It covers interviews today or tomorrow, thank-you notes, overdue next steps, deadlines, offers, and follow-up nudges on a cadence:
+  - 7 days after applying, then 14 days after each touch.
+  - 5 days in a live conversation, 2 days for an offer.
+  - Unanswered applications older than 30 days move to **Gone cold** and leave the queue.
+- **Applications:** a table or a drag-and-drop board.
+  - Each application tracks source, URL, salary, contact, résumé version, visa sponsorship, German requirement, fit score, next step and deadline.
+  - Each one has a timeline of status changes, logged touches, interviews with prep notes, and outreach templates (follow-up, check-in, thank-you, referral ask, offer timeline) that open in your mail client.
+- **Paste a job link or a JD** into a new application:
+  - It pulls the posting (schema.org JobPosting, so most ATS pages work).
+  - It scores fit against your profile and flags German or visa requirements, seniority, and missing skills.
+  - It recommends a résumé version (26a/26b for Germany, 26c elsewhere, with a "data" variant).
+  - It checks the salary against the 2026/2027 EU Blue Card and Dutch HSM / Irish CSEP thresholds.
+  - It warns if you already applied to that role.
+- **Job radar:** scans Greenhouse, Lever, Ashby, Personio, Recruitee, SmartRecruiters, Workable and Teamtailor boards, plus the Bundesagentur für Arbeit and Arbeitnow feeds.
+  - Runs daily via a Cron Trigger, or on demand.
+  - Keeps only roles in your countries, scores them, and lets you save, dismiss or track a lead in one click.
+- **Insights:** a funnel, response time, conversion by source, country, résumé version, German requirement and fit, a weekly goal and streak, and tips drawn from your own data.
+- **Companies, Gone cold, Map, Form details:** the existing views. Form details now syncs through D1, so it follows you across devices.
+- **Data:** import a CSV export or the old Google Sheet, download or restore a JSON backup, and export a CSV.
+
+## Set up D1 (one time)
+
+```bash
+npm install
+npx wrangler login
+npx wrangler d1 create job-tracker
+```
+
+Copy the `database_id` it prints into `wrangler.json` in place of `REPLACE_WITH_D1_DATABASE_ID`.
+
+Applying migrations is optional, because the app creates its tables on first use. To apply them explicitly:
+
+```bash
+npx wrangler d1 migrations apply job-tracker --remote
+```
+
+Then deploy:
+
+```bash
+npm run build && npx wrangler deploy
+```
+
+If your host deploys from `.openai/hosting.json` rather than `wrangler.json`, bind the same D1 database there as `DB`.
+
+### Bring your history across
+
+Pick one route. Every route is safe to re-run, and records already in D1 are never duplicated.
+
+- **From a CSV export:** open **Data**, choose **Import CSV**, and upload it. To do it from your terminal instead:
+
+  ```bash
+  node scripts/csv-to-d1.mjs applications.csv .private/migration
+  ```
+
+  ```bash
+  npx wrangler d1 execute job-tracker --remote --file=.private/migration/seed.sql
+  ```
+
+  The script also writes `backup.json`, which **Data → Restore from file** accepts. `.private/` is gitignored, so keep personal data there.
+- **From Google Sheets:** open **Data** and choose **Import from Google Sheets**. It reads applications, follow-ups, company choices and saved discoveries through the existing Apps Script deployment and leaves the Sheet untouched.
+
+Running the Sheets import after a CSV import **fills in** the URLs, sources, contacts and follow-up notes that the CSV lacked. It matches the same records by company, role and applied date, and never overwrites a field you have already set.
+
+### Settings and secrets
+
+| Name | Where | Purpose |
+| --- | --- | --- |
+| `DB` | D1 binding in `wrangler.json` | All data |
+| `PORTAL_PASSWORD` | `npx wrangler secret put PORTAL_PASSWORD` | Overrides the built-in fallback password (recommended) |
+| `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN` | Worker secrets (optional) | Only for the one-time Sheets import; the legacy deployment is used if unset |
+
+The radar cron runs daily at 06:17 UTC (`triggers.crons` in `wrangler.json`). Its target countries, minimum score and remote preference are set in the **Job radar** view.
 
 ## Run locally
 
 ```bash
-npm install
-cp .env.example .env.local
 npm run dev
 ```
 
-The Companies view includes a German guide with researched additions and reads earlier discoveries from the existing Sheet. It does not use an AI service. Paste a job description into an application and choose **Extract from JD** to fill fields using local deterministic NLP and labelled-field rules.
-
-The fixed fallback portal password is stored in the Worker-only auth module as requested. The portal uses an HTTP-only 12-hour session cookie; the password is not included in the browser JavaScript bundle.
-
-The Apps Script deployment URL and its API token are stored only in the Worker-side route. They are never sent to the browser or placed in a public URL.
-
-## Connect Google Sheets
-
-Follow [google-apps-script/README.md](google-apps-script/README.md). The current Apps Script deployment is already connected in the private Worker source, so Cloudflare runtime or build variables are not required.
-
-The browser calls same-origin `/api/jobs`. The Worker checks the password session, then calls Apps Script with its server-only URL/token. This avoids browser CORS problems and does not expose the Sheets endpoint in the client bundle.
-
-## Production
+Wrangler gives the dev server a local D1, stored in `.wrangler/`. Without a D1 binding, the app shows preview data and says so.
 
 ```bash
-npm run build
+npm test
 ```
 
-The Vinext/Vite output is Cloudflare Worker-compatible ESM. No Cloudflare variables are required for the current fixed-password setup.
+```bash
+npm run lint && npx tsc --noEmit
+```
 
-Applications, follow-ups, and company preferences are stored in the existing Google Sheet. Company preferences use a `CompanyDecisions` tab, created automatically by the updated Apps Script. Update the existing Apps Script deployment using [these instructions](google-apps-script/README.md#updating-an-already-deployed-script) before using company preferences. Cloudflare stores the application code and serves the authenticated API; it needs no D1, KV, or R2 storage bindings.
+The tests run on Node 22 against an in-memory SQLite stand-in for D1.
 
-Earlier company discoveries remain in the existing `DiscoveryRuns` and `DiscoveryResults` tabs. The read-only Companies view merges their saved fit, hiring, funding, source and role details with the guide and application history through the existing Apps Script actions. The **Form details** section stores editable copy-and-paste values in this browser's local storage. Neither feature needs an Apps Script change. Germany uses résumé versions 26a and 26b; the international versions are 26c. The company guide also includes Ireland and Netherlands employers selected for résumé fit. Sponsorship or permit evidence is shown where verified; eligibility must be checked for each role.
+## Notes
 
-The briefcase favicon adapts Tabler Icons’ MIT-licensed [Briefcase 2](https://tabler.io/icons/icon/briefcase-2) glyph to the portal palette.
+- Visa thresholds live in `lib/visa.ts`, with sources and effective dates. Check the official pages (make-it-in-germany.com, ind.nl, enterprise.gov.ie) before relying on a number, because they change every January (Ireland: March).
+- Job-board parsers follow each provider's public API. A board that changes its format shows an error on its row in **Job radar** and leaves the other boards working.
+- The portal uses an HTTP-only 12-hour session cookie. The password, the Apps Script URL and its token stay on the Worker and never reach the browser.
+- The briefcase favicon adapts Tabler Icons’ MIT-licensed [Briefcase 2](https://tabler.io/icons/icon/briefcase-2) glyph.

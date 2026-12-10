@@ -1,4 +1,6 @@
-# Google Sheets setup
+# Google Sheets setup (legacy)
+
+> The app now runs on Cloudflare D1 (see the main README). Keep this deployment only until you have imported your history.
 
 1. Create or open the Google Sheet that should store the job tracker.
 2. Open **Extensions → Apps Script**.
@@ -26,4 +28,4 @@ When you change `Code.gs` after it's already deployed (e.g. adding a new allowed
 
 This keeps the same URL and token, so nothing in the Worker needs to change.
 
-Company preferences are stored in a `CompanyDecisions` tab in this same Google Sheet. The existing `DiscoveryRuns` and `DiscoveryResults` tabs remain available for historical company research through the current Apps Script actions. The browser-only Form details section needs no Apps Script change. No Cloudflare database is used.
+Company preferences are stored in a `CompanyDecisions` tab in this same Google Sheet. The existing `DiscoveryRuns` and `DiscoveryResults` tabs remain available for historical company research through the current Apps Script actions. The tracker now stores its data in Cloudflare D1. This script is only needed for the one-time **Data → Import from Google Sheets** migration; after that the Sheet can be kept as an archive.
