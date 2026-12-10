@@ -1,0 +1,356 @@
+/**
+ * Public job sources: applicant-tracking-system (ATS) job boards, two public German job feeds,
+ * and single-posting import from a URL. Parsers are pure functions (tested with fixtures);
+ * fetchers wrap them with timeouts. Everything runs in the Worker, never in the browser.
+ */
+
+export type Provider = "ashby" | "greenhouse" | "lever" | "lever-eu" | "personio" | "recruitee" | "smartrecruiters" | "workable" | "teamtailor";
+export const PROVIDERS: Provider[] = ["ashby", "greenhouse", "lever", "lever-eu", "personio", "recruitee", "smartrecruiters", "workable", "teamtailor"];
+
+export type RawJob = {
+  externalId: string;
+  company: string;
+  title: string;
+  location: string;
+  country: string;
+  url: string;
+  postedAt: string;
+  description: string;
+  remote?: boolean;
+  salary?: string;
+};
+
+// ---------- text helpers ----------
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", "#39": "'", auml: "ä", ouml: "ö", uuml: "ü", Auml: "Ä", Ouml: "Ö", Uuml: "Ü", szlig: "ß", euro: "€", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…", bull: "•" };
+export function decodeEntities(value: string) {
+  return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+\d*);/gi, (entity, code: string) => {
+    if (code[0] === "#") { const number = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : Number(code.slice(1)); return Number.isFinite(number) ? String.fromCodePoint(number) : entity; }
+    return ENTITIES[code] ?? entity;
+  });
+}
+
+export function htmlToText(html: string) {
+  return decodeEntities(decodeEntities(html || "")
+    .replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/?(?:p|div|h[1-6]|li|ul|ol|br|tr|section|article|header|footer)[^>]*>/gi, "\n")
+    .replace(/<[^>]+>/g, " "))
+    .replace(/[ \t ]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+}
+
+const COUNTRY_CODES: Record<string, string> = { DE: "Germany", DEU: "Germany", NL: "Netherlands", NLD: "Netherlands", IE: "Ireland", IRL: "Ireland", AT: "Austria", CH: "Switzerland", BE: "Belgium", LU: "Luxembourg", FR: "France", ES: "Spain", PT: "Portugal", IT: "Italy", DK: "Denmark", SE: "Sweden", FI: "Finland", NO: "Norway", PL: "Poland", CZ: "Czechia", GB: "United Kingdom", UK: "United Kingdom", US: "United States", USA: "United States", EE: "Estonia", LT: "Lithuania", LV: "Latvia", RO: "Romania", GR: "Greece", HU: "Hungary" };
+const COUNTRY_WORDS: [RegExp, string][] = [
+  [/\b(?:germany|deutschland|berlin|munich|münchen|muenchen|hamburg|frankfurt|cologne|köln|stuttgart|nuremberg|nürnberg|düsseldorf|dusseldorf|leipzig|dresden|heidelberg|karlsruhe|walldorf|erlangen|bonn|hannover|mannheim|darmstadt|potsdam|aachen|freiburg|bremen|essen|dortmund|ingolstadt|regensburg|augsburg|tübingen|jena|münster|muenster|wuppertal|weimar|freising|kaiserslautern|bielefeld|bochum|kiel|lübeck|rostock|magdeburg|mainz|wiesbaden|würzburg|göttingen|ulm|garching|paderborn|osnabrück|oldenburg|saarbrücken|braunschweig|wolfsburg|halle|chemnitz|erfurt|kassel|koblenz|trier|konstanz)\b/i, "Germany"],
+  [/\b(?:netherlands|nederland|holland|amsterdam|rotterdam|utrecht|eindhoven|the hague|den haag|delft|leiden|groningen|veldhoven|nijmegen)\b/i, "Netherlands"],
+  [/\b(?:ireland|dublin|cork|galway|limerick|waterford)\b/i, "Ireland"],
+  [/\b(?:austria|österreich|vienna|wien|graz|linz)\b/i, "Austria"], [/\b(?:switzerland|schweiz|zurich|zürich|geneva|basel|lausanne|zug|bern)\b/i, "Switzerland"],
+  [/\b(?:belgium|brussels|antwerp|ghent|leuven)\b/i, "Belgium"], [/\b(?:luxembourg)\b/i, "Luxembourg"], [/\b(?:france|paris|lyon|toulouse|grenoble)\b/i, "France"],
+  [/\b(?:spain|madrid|barcelona|valencia)\b/i, "Spain"], [/\b(?:portugal|lisbon|porto)\b/i, "Portugal"], [/\b(?:denmark|copenhagen|aarhus)\b/i, "Denmark"],
+  [/\b(?:sweden|stockholm|gothenburg|malmö)\b/i, "Sweden"], [/\b(?:finland|helsinki)\b/i, "Finland"], [/\b(?:poland|warsaw|krakow|kraków|wroclaw|wrocław|gdansk)\b/i, "Poland"],
+  [/\b(?:czechia|czech republic|prague|brno)\b/i, "Czechia"], [/\b(?:united kingdom|uk|london|manchester|edinburgh|cambridge|oxford)\b/i, "United Kingdom"],
+  [/\b(?:italy|milan|rome|turin)\b/i, "Italy"], [/\b(?:estonia|tallinn)\b/i, "Estonia"],
+  [/\b(?:united states|usa|new york|san francisco|seattle|boston|austin|chicago)\b/i, "United States"], [/\b(?:canada|toronto|vancouver|montreal)\b/i, "Canada"], [/\b(?:mexico|méxico|guadalajara|zapopan|monterrey)\b/i, "Mexico"], [/\b(?:india|bangalore|bengaluru|hyderabad|pune|mumbai)\b/i, "India"],
+];
+
+export function normalizeCountry(value: string, location = ""): string {
+  const raw = (value || "").trim();
+  if (raw && COUNTRY_CODES[raw.toUpperCase()]) return COUNTRY_CODES[raw.toUpperCase()];
+  for (const [pattern, country] of COUNTRY_WORDS) if (pattern.test(raw) || pattern.test(location)) return country;
+  if (/\b(?:remote|anywhere)\b/i.test(`${raw} ${location}`) && /\b(?:eu|europe|emea|cet)\b/i.test(`${raw} ${location}`)) return "Remote (EU)";
+  return raw.length > 2 ? raw : "";
+}
+
+export const EUROPE = new Set(["Germany", "Netherlands", "Ireland", "Austria", "Switzerland", "Belgium", "Luxembourg", "France", "Spain", "Portugal", "Denmark", "Sweden", "Finland", "Norway", "Poland", "Czechia", "United Kingdom", "Italy", "Estonia", "Lithuania", "Latvia", "Romania", "Greece", "Hungary", "Remote (EU)"]);
+
+// ---------- board detection ----------
+
+export function detectBoard(input: string): { provider: Provider; slug: string; jobId?: string } | null {
+  let url: URL;
+  try { url = new URL(input.trim()); } catch { return null; }
+  const host = url.hostname.toLowerCase();
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (host === "jobs.ashbyhq.com" && parts[0]) return { provider: "ashby", slug: parts[0], jobId: parts[1] };
+  if (/^(?:job-)?boards(?:\.eu)?\.greenhouse\.io$/.test(host) && parts[0] && parts[0] !== "embed") {
+    const jobIndex = parts.indexOf("jobs");
+    return { provider: "greenhouse", slug: parts[0], jobId: jobIndex > 0 ? parts[jobIndex + 1] : url.searchParams.get("gh_jid") || undefined };
+  }
+  if (/greenhouse\.io$/.test(host) && url.searchParams.get("for")) return { provider: "greenhouse", slug: url.searchParams.get("for")!, jobId: url.searchParams.get("token") || undefined };
+  if (host === "jobs.lever.co" && parts[0]) return { provider: "lever", slug: parts[0], jobId: parts[1] };
+  if (host === "jobs.eu.lever.co" && parts[0]) return { provider: "lever-eu", slug: parts[0], jobId: parts[1] };
+  const personio = host.match(/^([a-z0-9-]+)\.jobs\.personio\.(?:de|com)$/);
+  if (personio) return { provider: "personio", slug: personio[1], jobId: parts[0] === "job" ? parts[1] : undefined };
+  const recruitee = host.match(/^([a-z0-9-]+)\.recruitee\.com$/);
+  if (recruitee) return { provider: "recruitee", slug: recruitee[1], jobId: parts[0] === "o" ? parts[1] : undefined };
+  if ((host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com") && parts[0]) return { provider: "smartrecruiters", slug: parts[0], jobId: parts[1]?.split("-")[0] };
+  if (host === "apply.workable.com" && parts[0]) return { provider: "workable", slug: parts[0], jobId: parts[1] === "j" ? parts[2] : undefined };
+  const teamtailor = host.match(/^([a-z0-9-]+)\.teamtailor\.com$/);
+  if (teamtailor) return { provider: "teamtailor", slug: teamtailor[1], jobId: parts[0] === "jobs" ? parts[1] : undefined };
+  return null;
+}
+
+export function boardUrl(provider: Provider, slug: string) {
+  switch (provider) {
+    case "ashby": return `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`;
+    case "greenhouse": return `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs?content=true`;
+    case "lever": return `https://api.lever.co/v0/postings/${encodeURIComponent(slug)}?mode=json`;
+    case "lever-eu": return `https://api.eu.lever.co/v0/postings/${encodeURIComponent(slug)}?mode=json`;
+    case "personio": return `https://${encodeURIComponent(slug)}.jobs.personio.de/xml?language=en`;
+    case "recruitee": return `https://${encodeURIComponent(slug)}.recruitee.com/api/offers/`;
+    case "smartrecruiters": return `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(slug)}/postings?limit=100`;
+    case "workable": return `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(slug)}`;
+    case "teamtailor": return `https://${encodeURIComponent(slug)}.teamtailor.com/jobs.rss`;
+  }
+}
+
+export function careersPageUrl(provider: Provider, slug: string) {
+  switch (provider) {
+    case "ashby": return `https://jobs.ashbyhq.com/${slug}`;
+    case "greenhouse": return `https://job-boards.greenhouse.io/${slug}`;
+    case "lever": return `https://jobs.lever.co/${slug}`;
+    case "lever-eu": return `https://jobs.eu.lever.co/${slug}`;
+    case "personio": return `https://${slug}.jobs.personio.de`;
+    case "recruitee": return `https://${slug}.recruitee.com`;
+    case "smartrecruiters": return `https://jobs.smartrecruiters.com/${slug}`;
+    case "workable": return `https://apply.workable.com/${slug}`;
+    case "teamtailor": return `https://${slug}.teamtailor.com/jobs`;
+  }
+}
+
+// ---------- parsers ----------
+
+type Json = Record<string, unknown>;
+const str = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
+const obj = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? value as Json : {});
+const arr = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const iso = (value: unknown) => { const raw = typeof value === "number" ? (value < 1e12 ? value * 1000 : value) : str(value); if (!raw) return ""; const time = new Date(raw).getTime(); return Number.isNaN(time) ? "" : new Date(time).toISOString(); };
+
+function xmlTag(block: string, tag: string) {
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"));
+  return match ? match[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").trim() : "";
+}
+
+export function parseBoard(provider: Provider, slug: string, company: string, body: string): RawJob[] {
+  if (provider === "personio") {
+    return [...body.matchAll(/<position>([\s\S]*?)<\/position>/gi)].map(([, block]) => {
+      const id = xmlTag(block, "id");
+      const office = decodeEntities(xmlTag(block, "office"));
+      const description = [...block.matchAll(/<jobDescription>([\s\S]*?)<\/jobDescription>/gi)].map(([, part]) => `${xmlTag(part, "name")}\n${htmlToText(xmlTag(part, "value"))}`).join("\n");
+      return { externalId: id, company, title: decodeEntities(xmlTag(block, "name")), location: office, country: normalizeCountry("", office), url: `https://${slug}.jobs.personio.de/job/${id}`, postedAt: iso(xmlTag(block, "createdAt")), description };
+    }).filter((job) => job.externalId && job.title);
+  }
+  if (provider === "teamtailor") {
+    return [...body.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(([, block]) => {
+      const link = decodeEntities(xmlTag(block, "link"));
+      const location = decodeEntities(xmlTag(block, "tt:location") || xmlTag(block, "location") || [...block.matchAll(/<tt:city>([\s\S]*?)<\/tt:city>/gi)].map((match) => match[1]).join(", "));
+      return { externalId: link.split("/jobs/")[1]?.split(/[/?-]/)[0] || link, company, title: decodeEntities(xmlTag(block, "title")), location, country: normalizeCountry("", location), url: link, postedAt: iso(xmlTag(block, "pubDate")), description: htmlToText(xmlTag(block, "description")) };
+    }).filter((job) => job.title && job.url);
+  }
+  const data = JSON.parse(body) as unknown;
+  switch (provider) {
+    case "ashby":
+      return arr(obj(data).jobs).map((raw) => {
+        const job = obj(raw);
+        const address = obj(obj(job.address).postalAddress);
+        const locations = [str(job.location), ...arr(job.secondaryLocations).map((entry) => str(obj(entry).location))].filter(Boolean);
+        const compensation = obj(job.compensation);
+        return { externalId: str(job.id), company, title: str(job.title), location: locations.join("; "), country: normalizeCountry(str(address.addressCountry), locations.join(" ")), url: str(job.jobUrl) || `https://jobs.ashbyhq.com/${slug}/${str(job.id)}`, postedAt: iso(job.publishedAt), description: str(job.descriptionPlain) || htmlToText(str(job.descriptionHtml)), remote: job.isRemote === true || str(job.workplaceType) === "Remote", salary: str(compensation.scrapeableCompensationSalarySummary) || str(compensation.compensationTierSummary) };
+      }).filter((job) => job.externalId && job.title);
+    case "greenhouse":
+      return arr(obj(data).jobs).map((raw) => {
+        const job = obj(raw);
+        const location = str(obj(job.location).name);
+        return { externalId: str(job.id), company, title: str(job.title), location, country: normalizeCountry("", location), url: str(job.absolute_url), postedAt: iso(job.first_published || job.updated_at), description: htmlToText(str(job.content)) };
+      }).filter((job) => job.externalId && job.title);
+    case "lever":
+    case "lever-eu":
+      return arr(data).map((raw) => {
+        const job = obj(raw);
+        const categories = obj(job.categories);
+        const location = [str(categories.location), ...arr(categories.allLocations).map(str)].filter((value, index, list) => value && list.indexOf(value) === index).join("; ");
+        const lists = arr(job.lists).map((entry) => `${str(obj(entry).text)}\n${htmlToText(str(obj(entry).content))}`).join("\n");
+        return { externalId: str(job.id), company, title: str(job.text), location, country: normalizeCountry(str(job.country), location), url: str(job.hostedUrl), postedAt: iso(job.createdAt), description: [str(job.descriptionPlain), lists, str(job.additionalPlain)].filter(Boolean).join("\n"), remote: str(job.workplaceType) === "remote" };
+      }).filter((job) => job.externalId && job.title);
+    case "recruitee":
+      return arr(obj(data).offers).map((raw) => {
+        const job = obj(raw);
+        const location = str(job.location) || [str(job.city), str(job.country)].filter(Boolean).join(", ");
+        return { externalId: str(job.id), company, title: str(job.title), location, country: normalizeCountry(str(job.country_code) || str(job.country), location), url: str(job.careers_url) || `https://${slug}.recruitee.com/o/${str(job.slug)}`, postedAt: iso(job.published_at || job.created_at), description: htmlToText(`${str(job.description)}\n${str(job.requirements)}`), remote: job.remote === true };
+      }).filter((job) => job.externalId && job.title);
+    case "smartrecruiters":
+      return arr(obj(data).content).map((raw) => {
+        const job = obj(raw);
+        const location = obj(job.location);
+        const label = str(location.fullLocation) || [str(location.city), str(location.country).toUpperCase()].filter(Boolean).join(", ");
+        return { externalId: str(job.id), company, title: str(job.name), location: label, country: normalizeCountry(str(location.country), label), url: `https://jobs.smartrecruiters.com/${slug}/${str(job.id)}`, postedAt: iso(job.releasedDate), description: "", remote: location.remote === true };
+      }).filter((job) => job.externalId && job.title);
+    case "workable":
+      return arr(obj(data).jobs).map((raw) => {
+        const job = obj(raw);
+        const location = [str(job.city), str(job.state), str(job.country)].filter(Boolean).join(", ");
+        return { externalId: str(job.shortcode) || str(job.id), company, title: str(job.title), location, country: normalizeCountry(str(job.country), location), url: str(job.url) || str(job.shortlink), postedAt: iso(job.published_on || job.created_at), description: htmlToText(str(job.description)), remote: job.telecommuting === true };
+      }).filter((job) => job.externalId && job.title);
+  }
+  return [];
+}
+
+/** Bundesagentur für Arbeit job search (Germany's federal job board). */
+export function parseBundesagentur(body: string): RawJob[] {
+  return arr(obj(JSON.parse(body)).stellenangebote).map((raw) => {
+    const job = obj(raw);
+    const place = obj(job.arbeitsort);
+    const location = [str(place.ort), str(place.region)].filter(Boolean).join(", ");
+    return { externalId: str(job.refnr), company: str(job.arbeitgeber), title: str(job.titel) || str(job.beruf), location, country: normalizeCountry(str(place.land) || "Deutschland", location), url: str(job.externeUrl) || `https://www.arbeitsagentur.de/jobsuche/jobdetail/${encodeURIComponent(str(job.refnr))}`, postedAt: iso(job.aktuelleVeroeffentlichungsdatum || job.modifikationsTimestamp), description: str(job.beruf) };
+  }).filter((job) => job.externalId && job.title);
+}
+
+/** Arbeitnow: an English-friendly job board focused on Germany. */
+export function parseArbeitnow(body: string): RawJob[] {
+  return arr(obj(JSON.parse(body)).data).map((raw) => {
+    const job = obj(raw);
+    const tags = arr(job.tags).map(str).join(", ");
+    return { externalId: str(job.slug), company: str(job.company_name), title: str(job.title), location: str(job.location), country: normalizeCountry("", str(job.location)) || "Germany", url: str(job.url), postedAt: iso(job.created_at), description: `${htmlToText(str(job.description))}\n${tags}`, remote: job.remote === true };
+  }).filter((job) => job.externalId && job.title);
+}
+
+// ---------- schema.org JobPosting (most job pages embed it for search engines) ----------
+
+export type ImportedJob = { company?: string; position?: string; city?: string; country?: string; workMode?: string; salaryRange?: string; jobUrl?: string; deadlineAt?: string; description?: string; source?: string };
+
+function findJobPosting(node: unknown): Json | null {
+  if (Array.isArray(node)) { for (const item of node) { const found = findJobPosting(item); if (found) return found; } return null; }
+  const record = obj(node);
+  const type = record["@type"];
+  if (type === "JobPosting" || (Array.isArray(type) && type.includes("JobPosting"))) return record;
+  if (record["@graph"]) return findJobPosting(record["@graph"]);
+  return null;
+}
+
+function formatSalary(baseSalary: unknown) {
+  const salary = obj(baseSalary);
+  const value = obj(salary.value);
+  const currency = str(salary.currency) || "EUR";
+  const symbol = currency === "EUR" ? "€" : `${currency} `;
+  const min = Number(value.minValue ?? value.value ?? salary.value);
+  const max = Number(value.maxValue);
+  if (!Number.isFinite(min) || min <= 0) return "";
+  const unit = str(value.unitText).toUpperCase();
+  const fmt = (amount: number) => `${symbol}${amount >= 1000 ? `${Math.round(amount / 100) / 10}k` : amount}`;
+  return `${fmt(min)}${Number.isFinite(max) && max > min ? `–${fmt(max)}` : ""}${unit && unit !== "YEAR" ? ` per ${unit.toLowerCase()}` : ""}`;
+}
+
+export function parseJobPostingHtml(html: string, pageUrl: string): ImportedJob | null {
+  for (const [, json] of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(json.trim()); } catch { continue; }
+    const posting = findJobPosting(parsed);
+    if (!posting) continue;
+    const locations = arr(posting.jobLocation).length ? arr(posting.jobLocation) : [posting.jobLocation];
+    const address = obj(obj(locations[0]).address);
+    const countryField = address.addressCountry;
+    const country = normalizeCountry(typeof countryField === "string" ? countryField : str(obj(countryField).name), str(address.addressLocality));
+    const remote = /telecommute/i.test(str(posting.jobLocationType));
+    const description = htmlToText(str(posting.description));
+    return {
+      position: decodeEntities(str(posting.title)).trim(),
+      company: decodeEntities(str(obj(posting.hiringOrganization).name) || str(posting.hiringOrganization)).trim(),
+      city: decodeEntities(str(address.addressLocality)).trim(),
+      country,
+      workMode: remote ? "Remote" : "",
+      salaryRange: formatSalary(posting.baseSalary),
+      deadlineAt: iso(posting.validThrough),
+      jobUrl: str(posting.url) || pageUrl,
+      description,
+    };
+  }
+  return null;
+}
+
+// ---------- fetching ----------
+
+const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
+
+export async function fetchText(url: string, init: RequestInit = {}, timeoutMs = 12_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { ...init, headers: { "User-Agent": USER_AGENT, Accept: "application/json, text/html, application/xml;q=0.9, */*;q=0.8", ...(init.headers || {}) }, redirect: "follow", signal: controller.signal });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return text.slice(0, 5_000_000);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw new Error("Timed out");
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+
+export async function fetchBoard(provider: Provider, slug: string, company: string) {
+  return parseBoard(provider, slug, company, await fetchText(boardUrl(provider, slug)));
+}
+
+export async function fetchBundesagentur(query: string, where = "", days = 14) {
+  const params = new URLSearchParams({ was: query, angebotsart: "1", size: "50", page: "1", veroeffentlichtseit: String(days) });
+  if (where) params.set("wo", where);
+  return parseBundesagentur(await fetchText(`https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs?${params}`, { headers: { "X-API-Key": "jobboerse-jobsuche" } }));
+}
+
+export async function fetchArbeitnow(pages = 2) {
+  const jobs: RawJob[] = [];
+  for (let page = 1; page <= pages; page += 1) jobs.push(...parseArbeitnow(await fetchText(`https://www.arbeitnow.com/api/job-board-api?page=${page}`)));
+  return jobs;
+}
+
+export function assertPublicUrl(raw: string) {
+  let url: URL;
+  try { url = new URL(raw.trim()); } catch { throw new Error("That is not a valid URL"); }
+  if (!/^https?:$/.test(url.protocol)) throw new Error("Only http(s) links can be imported");
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || /^[\d.]+$/.test(host) || host.includes(":")) throw new Error("That host cannot be imported");
+  return url;
+}
+
+/** Imports a single posting: ATS API when the URL identifies one, else JSON-LD, else page text. */
+export async function importJobFromUrl(raw: string): Promise<ImportedJob & { method: string }> {
+  const url = assertPublicUrl(raw);
+  const board = detectBoard(url.toString());
+  if (board?.jobId && board.provider !== "teamtailor") {
+    try {
+      let jobs: RawJob[] = [];
+      if (board.provider === "greenhouse") {
+        const body = await fetchText(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board.slug)}/jobs/${encodeURIComponent(board.jobId)}`);
+        jobs = parseBoard("greenhouse", board.slug, "", JSON.stringify({ jobs: [JSON.parse(body)] }));
+      } else if (board.provider === "lever" || board.provider === "lever-eu") {
+        const base = board.provider === "lever" ? "https://api.lever.co" : "https://api.eu.lever.co";
+        const body = await fetchText(`${base}/v0/postings/${encodeURIComponent(board.slug)}/${encodeURIComponent(board.jobId)}`);
+        jobs = parseBoard(board.provider, board.slug, "", `[${body}]`);
+      } else {
+        jobs = (await fetchBoard(board.provider, board.slug, "")).filter((job) => job.externalId === board.jobId || job.url.includes(board.jobId!));
+      }
+      const job = jobs[0];
+      if (job) return { method: `${board.provider} API`, position: job.title, city: job.location.split(/[;,]/)[0].trim(), country: job.country, workMode: job.remote ? "Remote" : "", salaryRange: job.salary || "", jobUrl: url.toString(), description: job.description, company: "" };
+    } catch { /* fall through to the page itself */ }
+  }
+  const html = await fetchText(url.toString(), { headers: { Accept: "text/html,application/xhtml+xml" } });
+  const posting = parseJobPostingHtml(html, url.toString());
+  if (posting && (posting.position || posting.description)) return { ...posting, jobUrl: url.toString(), method: "structured data" };
+  const title = decodeEntities(html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i)?.[1] || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").trim();
+  const body = htmlToText(html.match(/<main[\s\S]*?<\/main>/i)?.[0] || html.match(/<body[\s\S]*<\/body>/i)?.[0] || html);
+  return { method: "page text", description: `${title}\n${body}`.slice(0, 60_000), jobUrl: url.toString() };
+}
+
+// ---------- suggested boards ----------
+
+/** European employers whose public ATS boards are worth scanning. Slugs can change: a wrong one shows as a scan error you can remove. */
+export const SUGGESTED_BOARDS: { company: string; provider: Provider; slug: string }[] = [
+  { company: "Qontext", provider: "ashby", slug: "qontext" }, { company: "Kuro", provider: "ashby", slug: "kuro" },
+  { company: "Integral", provider: "ashby", slug: "integral-de" }, { company: "Cortea AI", provider: "ashby", slug: "cortea" },
+  { company: "DeepL", provider: "ashby", slug: "DeepL" }, { company: "n8n", provider: "ashby", slug: "n8n" },
+  { company: "Langfuse", provider: "ashby", slug: "langfuse" }, { company: "Black Forest Labs", provider: "greenhouse", slug: "blackforestlabs" },
+  { company: "Helsing", provider: "greenhouse", slug: "helsing" }, { company: "Celonis", provider: "greenhouse", slug: "celonis" },
+  { company: "N26", provider: "greenhouse", slug: "n26" }, { company: "GetYourGuide", provider: "greenhouse", slug: "getyourguide" },
+  { company: "Trade Republic", provider: "greenhouse", slug: "traderepublicbank" }, { company: "Contentful", provider: "greenhouse", slug: "contentful" },
+  { company: "Adyen", provider: "greenhouse", slug: "adyen" }, { company: "Anthropic", provider: "greenhouse", slug: "anthropic" },
+  { company: "Intercom", provider: "greenhouse", slug: "intercom" }, { company: "Stripe", provider: "greenhouse", slug: "stripe" },
+  { company: "Datadog", provider: "greenhouse", slug: "datadog" }, { company: "MongoDB", provider: "greenhouse", slug: "mongodb" },
+  { company: "Mistral AI", provider: "lever", slug: "mistral" }, { company: "Delivery Hero", provider: "smartrecruiters", slug: "DeliveryHero" },
+  { company: "Aignostics", provider: "teamtailor", slug: "aignostics" },
+];

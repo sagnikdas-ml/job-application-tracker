@@ -10,7 +10,9 @@
     "dev:server": "vinext dev",
     "build": "vinext build",
     "start": "vinext start",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next"
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "test": "node --test test/*.test.mjs lib/*.test.mjs",
+    "import:csv": "node scripts/csv-to-d1.mjs"
   },
   "dependencies": {
     "compromise": "^14.17.0",
