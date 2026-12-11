@@ -2,6 +2,7 @@ import { getEnvString } from "./env.ts";
 
 const COOKIE_NAME = "sagnik_job_hunt_session";
 const SESSION_SECONDS = 60 * 60 * 12;
+const SESSION_EPOCH = "2026-12-11";
 
 /** The portal password comes only from the PORTAL_PASSWORD secret (`wrangler secret put PORTAL_PASSWORD`, or .dev.vars locally). */
 export function getPortalPassword() {
@@ -9,7 +10,8 @@ export function getPortalPassword() {
 }
 
 async function sessionToken() {
-  const input = new TextEncoder().encode(`sagnik-job-hunt:${getPortalPassword()}`);
+  // Bump SESSION_EPOCH (or set the SESSION_VERSION secret) to sign every browser out, even when the password is unchanged.
+  const input = new TextEncoder().encode(`sagnik-job-hunt:${SESSION_EPOCH}:${getEnvString("SESSION_VERSION")}:${getPortalPassword()}`);
   const digest = await crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
