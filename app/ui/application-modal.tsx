@@ -7,7 +7,7 @@ import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS, RESUME_VERSIONS, VISA_OPTIONS, type 
 import { parseSalaryMin } from "../../lib/visa";
 import { CITY_SUGGESTIONS } from "./cities";
 import { FitPanel, PermitCheck } from "./fit-panel";
-import { api, dateInputValue, formatDate, Modal, StatusOptions } from "./shared";
+import { dateInputValue, formatDate, Modal, StatusOptions } from "./shared";
 
 export const APPLICATION_SOURCES = ["Company website", "LinkedIn", "Job radar", "Referral", "Recruiter", "Foorila", "EnglishJobs", "Indeed", "Others"];
 
@@ -80,7 +80,11 @@ export default function ApplicationModal({ application, prefill = {}, onClose, o
     setImporting(true);
     setMessage("Reading the job posting…");
     try {
-      const { job } = await api<{ job: Record<string, string> }>("/api/import-url", { url: importUrl.trim() });
+      // Parsed in the browser; the Worker only relays the page (keeps it within the Workers Free CPU limit).
+      const [{ importJobFromUrl }, { relayFetch }] = await Promise.all([import("../../lib/job-sources"), import("./relay")]);
+      let job: Record<string, string>;
+      try { job = await importJobFromUrl(importUrl.trim(), relayFetch) as unknown as Record<string, string>; }
+      catch (cause) { throw new Error(`Could not import that link (${cause instanceof Error ? cause.message : "unreadable page"}). Paste the job description instead.`); }
       const filled = fill({ company: job.company, position: job.position, city: job.city, country: job.country, workMode: job.workMode, salaryRange: job.salaryRange, jobUrl: job.jobUrl, deadlineAt: job.deadlineAt, notes: job.description });
       if (job.description) {
         const { extractJobDescription } = await import("../../lib/jd-extract");

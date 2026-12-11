@@ -1,0 +1,64 @@
+"use client";
+
+import { fetchArbeitnow, fetchBoard, type Provider, type RawJob } from "../../lib/job-sources";
+import { radarSettings, scoreJobs } from "../../lib/radar";
+import type { JobBoard } from "../../lib/types";
+import { api } from "./shared";
+import { relayFetch } from "./relay";
+
+export type BrowserScanReport = { boardsScanned: number; feedsScanned: number; matched: number; newLeads: number; errors: { source: string; error: string }[] };
+type RadarSnapshot = { boards: JobBoard[]; settings: unknown };
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+async function pool<T>(items: T[], size: number, worker: (item: T) => Promise<void>) {
+  let index = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (index < items.length) await worker(items[index++]);
+  }));
+}
+
+/**
+ * Scans every enabled board and the public feeds from the browser: the Worker only relays requests and stores
+ * the matches, so the CPU-heavy parsing and scoring never count against the Worker's limits.
+ */
+export async function runRadarScan(radar: RadarSnapshot, onProgress?: (done: number, total: number) => void): Promise<BrowserScanReport> {
+  const settings = radarSettings(radar.settings);
+  const boards = radar.boards.filter((board) => board.enabled).sort((a, b) => a.lastScannedAt.localeCompare(b.lastScannedAt));
+  const feeds: { name: string; provider: string; source: string; run: () => Promise<RawJob[]> }[] = settings.publicFeeds ? [
+    // Bundesagentur's public job-search API now answers 403 to its documented key (checked Dec 2026), so it is skipped.
+    { name: "Arbeitnow", provider: "arbeitnow", source: "feed", run: () => fetchArbeitnow(2, relayFetch) },
+  ] : [];
+  const report: BrowserScanReport = { boardsScanned: 0, feedsScanned: 0, matched: 0, newLeads: 0, errors: [] };
+  const total = boards.length + feeds.length;
+  let done = 0;
+  const tick = () => { done += 1; onProgress?.(done, total); };
+
+  await pool(boards, 4, async (board) => {
+    let leads: ReturnType<typeof scoreJobs> = [];
+    let error = "";
+    try { leads = scoreJobs(await fetchBoard(board.provider as Provider, board.slug, board.company, relayFetch), board.provider, board.slug, settings); report.boardsScanned += 1; }
+    catch (cause) { error = message(cause); report.errors.push({ source: board.company, error }); }
+    try {
+      const saved = await api<{ newLeads: number }>("/api/radar", { action: "saveBoardScan", boardId: board.id, leads, error });
+      report.matched += leads.length;
+      report.newLeads += saved.newLeads;
+    } catch (cause) { report.errors.push({ source: `${board.company} (saving)`, error: message(cause) }); }
+    tick();
+  });
+
+  // Feeds overlap (same job under several keywords), so dedupe before saving.
+  const feedLeads = new Map<string, ReturnType<typeof scoreJobs>[number]>();
+  await pool(feeds, 3, async (feed) => {
+    try { scoreJobs(await feed.run(), feed.provider, feed.source, settings).forEach((lead) => feedLeads.set(lead.id, lead)); report.feedsScanned += 1; }
+    catch (cause) { report.errors.push({ source: feed.name, error: message(cause) }); }
+    tick();
+  });
+  const leads = [...feedLeads.values()];
+  for (let start = 0; start < leads.length; start += 40) {
+    const chunk = leads.slice(start, start + 40);
+    try { report.newLeads += (await api<{ newLeads: number }>("/api/radar", { action: "saveBoardScan", leads: chunk })).newLeads; report.matched += chunk.length; }
+    catch (cause) { report.errors.push({ source: "Feeds (saving)", error: message(cause) }); }
+  }
+  return report;
+}
