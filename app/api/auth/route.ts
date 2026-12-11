@@ -17,7 +17,11 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "Invalid request" }, { status: 400 });
   }
-  if (password !== getPortalPassword()) {
+  const expected = getPortalPassword();
+  if (!expected) {
+    return Response.json({ error: "Login is disabled until the PORTAL_PASSWORD secret is set" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+  if (password !== expected) {
     return Response.json({ error: "Invalid password" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   return Response.json(

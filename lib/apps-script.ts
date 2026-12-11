@@ -1,15 +1,15 @@
 import { getEnvString } from "./env.ts";
 
 // Google Apps Script is now only used by the one-time Sheets → D1 migration.
-// Prefer setting APPS_SCRIPT_URL / APPS_SCRIPT_TOKEN as Worker secrets; the constants are the legacy deployment.
+// The token comes only from the APPS_SCRIPT_TOKEN secret; APPS_SCRIPT_URL may override the deployment URL.
 const LEGACY_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHpFp28rOzpnAzj1ekaFcXlnK3ueNXnz9mTQZ-sj4OJvIpRQcZ_1N_fVijKSSJOKC8qA/exec";
-const LEGACY_APPS_SCRIPT_TOKEN = "***REMOVED***";
 
 export type UpstreamResult = { data: Record<string, unknown>; status: number };
 
 export async function callAppsScript(payload: Record<string, unknown>, timeoutMs = 30_000, attempts = 2): Promise<UpstreamResult> {
   const url = getEnvString("APPS_SCRIPT_URL") || LEGACY_APPS_SCRIPT_URL;
-  const token = getEnvString("APPS_SCRIPT_TOKEN") || LEGACY_APPS_SCRIPT_TOKEN;
+  const token = getEnvString("APPS_SCRIPT_TOKEN");
+  if (!token) throw new Error("Set the APPS_SCRIPT_TOKEN secret to import from Google Sheets");
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const controller = new AbortController();
