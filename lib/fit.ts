@@ -39,6 +39,8 @@ const GAP_TERMS: Term[] = [
 ];
 
 const TARGET_ROLE = /\b(?:ai|a\.i\.|ml|machine learning|llm|nlp|genai|generative|data|deep learning|research|applied scientist|mlops|analytics|ki|daten)\b/i;
+// Titles that are not hands-on engineering/science roles, even when they mention AI or data.
+const NON_ENGINEERING = /\b(?:product (?:manager|owner|lead)|program(?:me)? manager|project manager|sales|account (?:executive|manager|director)|business (?:partner|development|analyst)|(?:solution|solutions|functional|management|strategy) consultant|consultant|value engineer|customer success|marketing|recruit(?:er|ing)|talent|designer|people (?:ops|partner)|legal|counsel|finance manager|accountant|support specialist)\b/i;
 const STRONG_ROLE = /\b(?:ai engineer|ml engineer|machine learning engineer|llm engineer|nlp engineer|applied (?:ai|ml)|data engineer|data platform|research engineer|ai developer|genai|generative ai|mlops|ki[- ]?(?:engineer|entwickler)|data scientist)\b/i;
 
 export type Seniority = "Intern / student" | "Junior" | "Mid" | "Senior" | "Lead / Staff+" | "Unknown";
@@ -49,7 +51,7 @@ export type JobAnalysis = {
   roleMatch: "strong" | "related" | "weak";
   seniority: Seniority;
   yearsRequired: number | null;
-  language: "English only" | "German a plus" | "German required" | "Unknown";
+  language: "English only" | "German a plus" | "German required" | "Dutch required" | "Unknown";
   germanLevel: string;
   descriptionLanguage: "German" | "English";
   visa: "Sponsorship offered" | "No sponsorship" | "Unknown";
@@ -62,6 +64,15 @@ export type JobAnalysis = {
 function hits(terms: Term[], text: string) { return terms.filter((entry) => entry.pattern.test(text)).map((entry) => entry.label); }
 
 const GERMAN_WORDS = /\b(?:und|wir|sie|der|die|das|mit|für|ihre|deine|bei|eine?n?|auf|sowie|kenntnisse|erfahrung|aufgaben|profil)\b/gi;
+
+const DUTCH_WORDS = /\b(?:het|een|van|voor|zijn|wij|jij|je|ons|onze|naar|bij|ook|werk|ervaring|kennis|functie|wat ga je doen|wie ben jij|wat bieden wij)\b/gi;
+
+/** "text" when the posting itself is in Dutch, "required" when it asks for fluent Dutch, otherwise null. */
+export function detectDutch(text: string): "text" | "required" | null {
+  if (/\b(?:fluent|native|excellent|proficient|strong|business[- ]level|vloeiend|uitstekende?)\b[^.\n]{0,30}\b(?:dutch|nederlands)\b|\b(?:dutch|nederlands)\b[^.\n]{0,30}\b(?:is (?:a )?(?:must|required|mandatory)|required|vereist|noodzakelijk)\b/i.test(text)
+    && !/\bdutch\b[^.\n]{0,30}\b(?:a plus|nice to have|advantage|bonus)\b/i.test(text)) return "required";
+  return (text.match(DUTCH_WORDS)?.length || 0) > Math.max(10, text.split(/\s+/).length * 0.05) ? "text" : null;
+}
 
 export function detectGerman(text: string) {
   const lower = text.toLowerCase();
@@ -117,9 +128,12 @@ export function analyzeJob(input: { title?: string; text: string; country?: stri
   const text = `${title}\n${input.text || ""}`;
   const matched = hits(PROFILE_TERMS, text);
   const gaps = hits(GAP_TERMS, text);
-  const roleMatch: JobAnalysis["roleMatch"] = STRONG_ROLE.test(title || text.slice(0, 300)) ? "strong" : TARGET_ROLE.test(title || text.slice(0, 300)) ? "related" : "weak";
+  const roleText = title || text.slice(0, 300);
+  const roleMatch: JobAnalysis["roleMatch"] = NON_ENGINEERING.test(roleText) ? "weak" : STRONG_ROLE.test(roleText) ? "strong" : TARGET_ROLE.test(roleText) ? "related" : "weak";
   const { seniority, years } = detectSeniority(title, text);
-  const german = detectGerman(input.text || "");
+  const dutch = detectDutch(`${title}\n${input.text || ""}`);
+  const detected = detectGerman(input.text || "");
+  const german: { language: JobAnalysis["language"]; level: string; descriptionLanguage: JobAnalysis["descriptionLanguage"] } = dutch ? { ...detected, language: "Dutch required" } : detected;
   const visa = detectVisa(text);
   const workMode = detectWorkMode(text);
   const dataSignals = (text.match(/\b(?:data engineer(?:ing)?|etl|elt|pipelines?|warehouse|bigquery|spark|dbt|airflow|lakehouse|data platform|analytics engineer)\b/gi) || []).length;
@@ -135,6 +149,7 @@ export function analyzeJob(input: { title?: string; text: string; country?: stri
     score -= german.level === "B1" || german.level === "B2" ? 5 : 22;
     flags.push({ tone: german.level === "B1" ? "good" : german.level === "B2" ? "warn" : "bad", text: german.level ? `German ${german.level} requested (you: B1, B2 in progress)` : "Fluent German expected (you: B1)" });
   } else if (german.language === "German a plus") flags.push({ tone: "good", text: "German is a plus, not required" });
+  else if (german.language === "Dutch required") { score -= 25; flags.push({ tone: "bad", text: dutch === "text" ? "Posting is written in Dutch — Dutch is almost certainly required" : "Fluent Dutch required" }); }
   else if (german.language === "English only") flags.push({ tone: "good", text: "English working language" });
   const abroad = country && !/germany|deutschland/i.test(country);
   if (visa === "No sponsorship") {
