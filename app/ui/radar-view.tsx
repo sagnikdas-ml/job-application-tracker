@@ -83,7 +83,7 @@ export default function RadarView({ onTrack, onToast, demoMode }: { onTrack: (le
         <div className="lead-main">
           <a href={lead.url} target="_blank" rel="noreferrer" className="lead-title">{lead.title} ↗</a>
           <p className="lead-meta"><b>{lead.company}</b> · {lead.location || lead.country || "Location not stated"} · {PROVIDER_LABEL[lead.provider] || lead.provider}{lead.postedAt ? ` · posted ${daysSince(lead.postedAt) === 0 ? "today" : `${daysSince(lead.postedAt)}d ago`}` : ` · found ${formatDate(lead.firstSeenAt)}`}</p>
-          <div className="lead-chips">{lead.languageSignal && <span className="chip" data-tone={lead.languageSignal === "German required" ? "bad" : "good"}>{lead.languageSignal}</span>}{lead.visaSignal && <span className="chip" data-tone={lead.visaSignal === "No sponsorship" ? "bad" : "good"}>{lead.visaSignal}</span>}</div>
+          <div className="lead-chips">{lead.languageSignal && <span className="chip" data-tone={/required$/.test(lead.languageSignal) && lead.languageSignal !== "English only" ? "bad" : "good"}>{lead.languageSignal}</span>}{lead.visaSignal && <span className="chip" data-tone={lead.visaSignal === "No sponsorship" ? "bad" : "good"}>{lead.visaSignal}</span>}</div>
           {lead.snippet && <small className="lead-snippet">{lead.snippet}</small>}
         </div>
         <div className="lead-actions">

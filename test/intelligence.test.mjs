@@ -119,3 +119,18 @@ test("radar filtering keeps relevant European roles only", () => {
   assert.deepEqual(kept, ["ashby:a:1", "ashby:a:5"]);
   assert.equal(radarSettings({ minScore: 500, countries: ["Ireland"] }).minScore, 100);
 });
+
+test("fit: non-engineering titles and Dutch postings are demoted", async () => {
+  const { analyzeJob } = await import("../lib/fit.ts");
+  const jd = "We build LLM agents and RAG pipelines with Python, PyTorch and GCP. You will work with machine learning engineers on our AI platform.";
+  assert.equal(analyzeJob({ title: "Senior AI Product Manager", text: jd }).roleMatch, "weak");
+  assert.equal(analyzeJob({ title: "AI Sales Specialist - DACH", text: jd }).roleMatch, "weak");
+  assert.equal(analyzeJob({ title: "Senior AI Engineer", text: jd }).roleMatch, "strong");
+  assert.equal(analyzeJob({ title: "Data Engineering Manager", text: jd }).roleMatch, "related");
+  const dutch = "Wat ga je doen? Als data engineer bij de AFM werk je aan het ontwikkelen van data pipelines voor het toezicht. Je bent een teamspeler met ervaring in Python en SQL. Wat bieden wij: een uitdagende functie bij een organisatie die er toe doet. Wie ben jij? Je hebt een afgeronde opleiding en kennis van cloud. Ook ben je nieuwsgierig en werk je graag samen met onze collega's van het data team voor een betere financiële markt.";
+  const nl = analyzeJob({ title: "Data Engineer financiële dienstverlening", text: dutch, country: "Netherlands" });
+  assert.equal(nl.language, "Dutch required");
+  assert.ok(nl.flags.some((flag) => /Dutch/.test(flag.text)));
+  assert.equal(analyzeJob({ title: "ML Engineer", text: `${jd} Fluent Dutch is required.` }).language, "Dutch required");
+  assert.notEqual(analyzeJob({ title: "ML Engineer", text: `${jd} Dutch is a plus. Our working language is English.` }).language, "Dutch required");
+});

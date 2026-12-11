@@ -269,14 +269,19 @@ export function parseJobPostingHtml(html: string, pageUrl: string): ImportedJob 
 
 const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
 
-export async function fetchText(url: string, init: RequestInit = {}, timeoutMs = 12_000) {
+export class ResponseTooLargeError extends Error {}
+const MAX_RESPONSE_CHARS = 6_000_000;
+
+/** Fetches text. Oversized bodies throw instead of being truncated (a cut-off JSON document cannot be parsed). */
+export async function fetchText(url: string, init: RequestInit = {}, timeoutMs = 12_000, maxChars = MAX_RESPONSE_CHARS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...init, headers: { "User-Agent": USER_AGENT, Accept: "application/json, text/html, application/xml;q=0.9, */*;q=0.8", ...(init.headers || {}) }, redirect: "follow", signal: controller.signal });
     const text = await response.text();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return text.slice(0, 5_000_000);
+    if (text.length > maxChars) throw new ResponseTooLargeError(`Response too large (${Math.round(text.length / 1e6)} MB)`);
+    return text;
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw new Error("Timed out");
     throw error;
@@ -284,7 +289,14 @@ export async function fetchText(url: string, init: RequestInit = {}, timeoutMs =
 }
 
 export async function fetchBoard(provider: Provider, slug: string, company: string) {
-  return parseBoard(provider, slug, company, await fetchText(boardUrl(provider, slug)));
+  try {
+    return parseBoard(provider, slug, company, await fetchText(boardUrl(provider, slug)));
+  } catch (error) {
+    // Very large Greenhouse boards (Anthropic, Stripe…) exceed 5 MB with descriptions included:
+    // fall back to the compact listing, so roles are still found and scored on title and location.
+    if (provider !== "greenhouse" || !(error instanceof ResponseTooLargeError)) throw error;
+    return parseBoard(provider, slug, company, await fetchText(boardUrl(provider, slug).replace("?content=true", "")));
+  }
 }
 
 export async function fetchBundesagentur(query: string, where = "", days = 14) {
@@ -344,13 +356,21 @@ export const SUGGESTED_BOARDS: { company: string; provider: Provider; slug: stri
   { company: "Qontext", provider: "ashby", slug: "qontext" }, { company: "Kuro", provider: "ashby", slug: "kuro" },
   { company: "Integral", provider: "ashby", slug: "integral-de" }, { company: "Cortea AI", provider: "ashby", slug: "cortea" },
   { company: "DeepL", provider: "ashby", slug: "DeepL" }, { company: "n8n", provider: "ashby", slug: "n8n" },
-  { company: "Langfuse", provider: "ashby", slug: "langfuse" }, { company: "Black Forest Labs", provider: "greenhouse", slug: "blackforestlabs" },
+  { company: "Langfuse", provider: "ashby", slug: "langfuse" },
   { company: "Helsing", provider: "greenhouse", slug: "helsing" }, { company: "Celonis", provider: "greenhouse", slug: "celonis" },
-  { company: "N26", provider: "greenhouse", slug: "n26" }, { company: "GetYourGuide", provider: "greenhouse", slug: "getyourguide" },
+  { company: "N26", provider: "greenhouse", slug: "n26" }, { company: "GetYourGuide", provider: "ashby", slug: "getyourguide" },
   { company: "Trade Republic", provider: "greenhouse", slug: "traderepublicbank" }, { company: "Contentful", provider: "greenhouse", slug: "contentful" },
   { company: "Adyen", provider: "greenhouse", slug: "adyen" }, { company: "Anthropic", provider: "greenhouse", slug: "anthropic" },
   { company: "Intercom", provider: "greenhouse", slug: "intercom" }, { company: "Stripe", provider: "greenhouse", slug: "stripe" },
   { company: "Datadog", provider: "greenhouse", slug: "datadog" }, { company: "MongoDB", provider: "greenhouse", slug: "mongodb" },
-  { company: "Mistral AI", provider: "lever", slug: "mistral" }, { company: "Delivery Hero", provider: "smartrecruiters", slug: "DeliveryHero" },
+  { company: "Delivery Hero", provider: "smartrecruiters", slug: "DeliveryHero" },
   { company: "Aignostics", provider: "teamtailor", slug: "aignostics" },
+  { company: "Black Forest Labs", provider: "ashby", slug: "black-forest-labs" }, { company: "Parloa", provider: "ashby", slug: "parloa" },
+  { company: "Aleph Alpha", provider: "ashby", slug: "AlephAlpha" }, { company: "Langdock", provider: "ashby", slug: "langdock" },
+  { company: "Tacto", provider: "ashby", slug: "tacto" }, { company: "Knowunity", provider: "ashby", slug: "knowunity" },
+  { company: "Buena", provider: "ashby", slug: "buena" }, { company: "Photoroom", provider: "ashby", slug: "photoroom" },
+  { company: "SumUp", provider: "greenhouse", slug: "sumup" }, { company: "HelloFresh", provider: "greenhouse", slug: "hellofresh" },
+  { company: "Elastic", provider: "greenhouse", slug: "elastic" }, { company: "Databricks", provider: "greenhouse", slug: "databricks" },
+  { company: "Wolt", provider: "greenhouse", slug: "wolt" }, { company: "IONOS", provider: "greenhouse", slug: "ionos" },
+  { company: "Bitpanda", provider: "greenhouse", slug: "bitpanda" },
 ];
