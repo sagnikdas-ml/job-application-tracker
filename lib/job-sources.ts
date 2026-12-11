@@ -270,6 +270,8 @@ export function parseJobPostingHtml(html: string, pageUrl: string): ImportedJob 
 const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
 
 export class ResponseTooLargeError extends Error {}
+/** Fetches a URL as text. Server code uses fetchText; the browser passes a fetcher that goes through the Worker relay. */
+export type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<string>;
 const MAX_RESPONSE_CHARS = 6_000_000;
 
 /** Fetches text. Oversized bodies throw instead of being truncated (a cut-off JSON document cannot be parsed). */
@@ -288,26 +290,26 @@ export async function fetchText(url: string, init: RequestInit = {}, timeoutMs =
   } finally { clearTimeout(timer); }
 }
 
-export async function fetchBoard(provider: Provider, slug: string, company: string) {
+export async function fetchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText) {
   try {
-    return parseBoard(provider, slug, company, await fetchText(boardUrl(provider, slug)));
+    return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug)));
   } catch (error) {
     // Very large Greenhouse boards (Anthropic, Stripe…) exceed 5 MB with descriptions included:
     // fall back to the compact listing, so roles are still found and scored on title and location.
     if (provider !== "greenhouse" || !(error instanceof ResponseTooLargeError)) throw error;
-    return parseBoard(provider, slug, company, await fetchText(boardUrl(provider, slug).replace("?content=true", "")));
+    return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug).replace("?content=true", "")));
   }
 }
 
-export async function fetchBundesagentur(query: string, where = "", days = 14) {
+export async function fetchBundesagentur(query: string, where = "", days = 14, fetcher: Fetcher = fetchText) {
   const params = new URLSearchParams({ was: query, angebotsart: "1", size: "50", page: "1", veroeffentlichtseit: String(days) });
   if (where) params.set("wo", where);
-  return parseBundesagentur(await fetchText(`https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs?${params}`, { headers: { "X-API-Key": "jobboerse-jobsuche" } }));
+  return parseBundesagentur(await fetcher(`https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs?${params}`, { headers: { "X-API-Key": "jobboerse-jobsuche" } }));
 }
 
-export async function fetchArbeitnow(pages = 2) {
+export async function fetchArbeitnow(pages = 2, fetcher: Fetcher = fetchText) {
   const jobs: RawJob[] = [];
-  for (let page = 1; page <= pages; page += 1) jobs.push(...parseArbeitnow(await fetchText(`https://www.arbeitnow.com/api/job-board-api?page=${page}`)));
+  for (let page = 1; page <= pages; page += 1) jobs.push(...parseArbeitnow(await fetcher(`https://www.arbeitnow.com/api/job-board-api?page=${page}`)));
   return jobs;
 }
 
@@ -321,27 +323,27 @@ export function assertPublicUrl(raw: string) {
 }
 
 /** Imports a single posting: ATS API when the URL identifies one, else JSON-LD, else page text. */
-export async function importJobFromUrl(raw: string): Promise<ImportedJob & { method: string }> {
+export async function importJobFromUrl(raw: string, fetcher: Fetcher = fetchText): Promise<ImportedJob & { method: string }> {
   const url = assertPublicUrl(raw);
   const board = detectBoard(url.toString());
   if (board?.jobId && board.provider !== "teamtailor") {
     try {
       let jobs: RawJob[] = [];
       if (board.provider === "greenhouse") {
-        const body = await fetchText(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board.slug)}/jobs/${encodeURIComponent(board.jobId)}`);
+        const body = await fetcher(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board.slug)}/jobs/${encodeURIComponent(board.jobId)}`);
         jobs = parseBoard("greenhouse", board.slug, "", JSON.stringify({ jobs: [JSON.parse(body)] }));
       } else if (board.provider === "lever" || board.provider === "lever-eu") {
         const base = board.provider === "lever" ? "https://api.lever.co" : "https://api.eu.lever.co";
-        const body = await fetchText(`${base}/v0/postings/${encodeURIComponent(board.slug)}/${encodeURIComponent(board.jobId)}`);
+        const body = await fetcher(`${base}/v0/postings/${encodeURIComponent(board.slug)}/${encodeURIComponent(board.jobId)}`);
         jobs = parseBoard(board.provider, board.slug, "", `[${body}]`);
       } else {
-        jobs = (await fetchBoard(board.provider, board.slug, "")).filter((job) => job.externalId === board.jobId || job.url.includes(board.jobId!));
+        jobs = (await fetchBoard(board.provider, board.slug, "", fetcher)).filter((job) => job.externalId === board.jobId || job.url.includes(board.jobId!));
       }
       const job = jobs[0];
       if (job) return { method: `${board.provider} API`, position: job.title, city: job.location.split(/[;,]/)[0].trim(), country: job.country, workMode: job.remote ? "Remote" : "", salaryRange: job.salary || "", jobUrl: url.toString(), description: job.description, company: "" };
     } catch { /* fall through to the page itself */ }
   }
-  const html = await fetchText(url.toString(), { headers: { Accept: "text/html,application/xhtml+xml" } });
+  const html = await fetcher(url.toString(), { headers: { Accept: "text/html,application/xhtml+xml" } });
   const posting = parseJobPostingHtml(html, url.toString());
   if (posting && (posting.position || posting.description)) return { ...posting, jobUrl: url.toString(), method: "structured data" };
   const title = decodeEntities(html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i)?.[1] || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").trim();

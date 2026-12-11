@@ -1,0 +1,31 @@
+import { NO_STORE, json, readJson } from "../../../lib/api";
+import { isAuthorized } from "../../../lib/auth";
+import { assertPublicUrl } from "../../../lib/job-sources";
+
+export const dynamic = "force-dynamic";
+
+const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
+const FORWARDED_HEADERS = ["accept", "x-api-key"];
+
+/**
+ * Fetches a public job page or job-board API for the signed-in owner and streams the body back untouched.
+ * Parsing and scoring happen in the browser, so this stays within the Workers Free plan's CPU budget.
+ */
+export async function POST(request: Request) {
+  if (!(await isAuthorized(request))) return json({ error: "Unauthorized" }, 401);
+  const body = await readJson(request);
+  let url: URL;
+  try { url = assertPublicUrl(typeof body?.url === "string" ? body.url : ""); }
+  catch (error) { return json({ error: error instanceof Error ? error.message : "Invalid URL" }, 400); }
+  const headers: Record<string, string> = { "User-Agent": USER_AGENT, Accept: "application/json, text/html, application/xml;q=0.9, */*;q=0.8" };
+  const requested = body?.headers && typeof body.headers === "object" ? body.headers as Record<string, unknown> : {};
+  for (const [name, value] of Object.entries(requested)) {
+    if (FORWARDED_HEADERS.includes(name.toLowerCase()) && typeof value === "string") headers[name] = value;
+  }
+  try {
+    const upstream = await fetch(url.toString(), { headers, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+    return new Response(upstream.body, { status: upstream.ok ? 200 : 502, headers: { ...NO_STORE, "Content-Type": upstream.headers.get("content-type") || "text/plain", "X-Upstream-Status": String(upstream.status) } });
+  } catch (error) {
+    return json({ error: error instanceof Error && error.name === "TimeoutError" ? "Timed out" : "Could not reach that site" }, 502);
+  }
+}
