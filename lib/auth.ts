@@ -1,9 +1,11 @@
-const FALLBACK_PASSWORD = "***REMOVED***";
+import { getEnvString } from "./env.ts";
+
 const COOKIE_NAME = "sagnik_job_hunt_session";
 const SESSION_SECONDS = 60 * 60 * 12;
 
+/** The portal password comes only from the PORTAL_PASSWORD secret (`wrangler secret put PORTAL_PASSWORD`, or .dev.vars locally). */
 export function getPortalPassword() {
-  return process.env.PORTAL_PASSWORD || FALLBACK_PASSWORD;
+  return getEnvString("PORTAL_PASSWORD") || (typeof process !== "undefined" ? process.env.PORTAL_PASSWORD || "" : "");
 }
 
 async function sessionToken() {
@@ -19,6 +21,7 @@ function cookieValue(request: Request, name: string) {
 }
 
 export async function isAuthorized(request: Request) {
+  if (!getPortalPassword()) return false; // no secret configured: nobody gets in
   return cookieValue(request, COOKIE_NAME) === await sessionToken();
 }
 

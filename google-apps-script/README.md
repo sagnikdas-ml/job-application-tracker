@@ -11,7 +11,7 @@
    - Execute as: **Me**
    - Who has access: **Anyone**
 7. Copy the `/exec` URL into the Cloudflare Worker environment as `APPS_SCRIPT_URL`.
-8. Set `APPS_SCRIPT_TOKEN` to `***REMOVED***` (or call `setApiToken("another-token")` and use that value in Cloudflare).
+8. Set the Worker secret `APPS_SCRIPT_TOKEN` to the script's API token (`npx wrangler secret put APPS_SCRIPT_TOKEN`; change it with `setApiToken("another-token")`).
 
 For daily email reminders, put your email in the generated **Settings** sheet and run `setupDailyReminderTrigger()` once. The script emails you around 09:00 when an active application has not been followed up for 14 days.
 

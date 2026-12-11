@@ -73,8 +73,8 @@ Running the Sheets import after a CSV import **fills in** the URLs, sources, con
 | Name | Where | Purpose |
 | --- | --- | --- |
 | `DB` | D1 binding in `wrangler.json` | All data |
-| `PORTAL_PASSWORD` | `npx wrangler secret put PORTAL_PASSWORD` | Overrides the built-in fallback password (recommended) |
-| `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN` | Worker secrets (optional) | Only for the one-time Sheets import; the legacy deployment is used if unset |
+| `PORTAL_PASSWORD` | `npx wrangler secret put PORTAL_PASSWORD` | **Required.** The portal password; login is disabled until it is set |
+| `APPS_SCRIPT_TOKEN` (and optionally `APPS_SCRIPT_URL`) | Worker secrets | Only for **Import from Google Sheets** |
 
 Target countries, minimum score and remote preference are set in the **Job radar** view.
 
@@ -92,7 +92,7 @@ Target countries, minimum score and remote preference are set in the **Job radar
 npm run dev
 ```
 
-Wrangler gives the dev server a local D1, stored in `.wrangler/`. Without a D1 binding, the app shows preview data and says so.
+Wrangler gives the dev server a local D1, stored in `.wrangler/`. Put `PORTAL_PASSWORD=…` in `.dev.vars` (gitignored) to log in locally. Without a D1 binding, the app shows preview data and says so.
 
 ```bash
 npm test
