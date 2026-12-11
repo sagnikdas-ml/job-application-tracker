@@ -10,11 +10,12 @@ import InsightsView from "./ui/insights-view";
 import MapView from "./ui/map-view";
 import PipelineBoard from "./ui/pipeline-board";
 import RadarView from "./ui/radar-view";
+import { runRadarScan } from "./ui/radar-scan";
 import TodayPanel from "./ui/today-panel";
 import { api, coldnessOf, daysSince, followUpAge, formatDate, formatDateTime, Modal, pad, ScoreBadge, StatusOptions, statusKey, statusLabel, todayInputValue, weeklyBuckets } from "./ui/shared";
 import { computeActions } from "../lib/actions";
 import { catalogMatch, normalizeCompanyName } from "../lib/company-catalog";
-import { CONVERSATION_STATUSES, isRejected, isTerminal, type Application, type FollowUp, type JobLead } from "../lib/types";
+import { CONVERSATION_STATUSES, isRejected, isTerminal, type Application, type FollowUp, type JobBoard, type JobLead } from "../lib/types";
 
 type View = "overview" | "applications" | "radar" | "insights" | "map" | "companies" | "followups" | "details" | "data";
 type AuthState = "checking" | "locked" | "unlocked";
@@ -324,6 +325,25 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     const matchesStatus = statusFilter === "All statuses" || (statusFilter === "Active" ? !isTerminal(application.status) : statusFilter === "Priority" ? application.priority === 1 && !isTerminal(application.status) : application.status === statusFilter);
     return text.includes(query.toLowerCase().trim()) && matchesStatus && (countryFilter === "All countries" || application.country === countryFilter);
   }), [sortedApplications, query, statusFilter, countryFilter]);
+
+  // The daily background scan needs more CPU than the Workers Free plan allows, so the browser runs it instead
+  // whenever the app is opened and the last scan is over 20 hours old.
+  const autoScanStarted = useRef(false);
+  useEffect(() => {
+    if (syncState !== "live" || autoScanStarted.current) return;
+    const last = (settings.radarLastScan as { at?: string } | undefined)?.at;
+    if (last && Date.now() - new Date(last).getTime() < 20 * 3_600_000) return;
+    autoScanStarted.current = true;
+    (async () => {
+      try {
+        const radar = await api<{ boards: JobBoard[]; settings: unknown }>("/api/radar");
+        if (!radar.boards.some((board) => board.enabled)) return;
+        const report = await runRadarScan(radar);
+        await api("/api/radar", { action: "finishScan", report, trigger: "auto" });
+        if (report.newLeads) showToast(`Job radar found ${report.newLeads} new lead${report.newLeads === 1 ? "" : "s"}`);
+      } catch { /* the radar view shows errors when opened */ }
+    })();
+  }, [syncState, settings, showToast]);
 
   // Browser alerts once a day: interviews, due actions and cold applications.
   useEffect(() => {

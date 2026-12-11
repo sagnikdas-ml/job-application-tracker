@@ -1,6 +1,6 @@
 import { getSettings, listBoards, markBoardScanned, upsertLeads, type Db } from "./db.ts";
 import { analyzeJob } from "./fit.ts";
-import { EUROPE, fetchArbeitnow, fetchBoard, fetchBundesagentur, type Provider, type RawJob } from "./job-sources.ts";
+import { EUROPE, fetchArbeitnow, fetchBoard, type Provider, type RawJob } from "./job-sources.ts";
 
 export type RadarSettings = {
   keywords: string[];
@@ -93,7 +93,6 @@ export async function scanRadar(db: Db, options: { maxBoards?: number } = {}): P
 
   if (settings.publicFeeds) {
     const feeds: { name: string; run: () => Promise<RawJob[]>; provider: string; source: string }[] = [
-      ...settings.keywords.slice(0, 8).map((keyword) => ({ name: `Bundesagentur: ${keyword}`, provider: "bundesagentur", source: "de", run: () => fetchBundesagentur(keyword) })),
       { name: "Arbeitnow", provider: "arbeitnow", source: "feed", run: () => fetchArbeitnow(2) },
     ];
     await pool(feeds, 4, async (feed) => {

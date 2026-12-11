@@ -1,5 +1,5 @@
 import { handle, json, readJson } from "../../../lib/api";
-import { deleteBoard, getSettings, listBoards, listLeads, setLeadState, setSettings, upsertBoard } from "../../../lib/db";
+import { deleteBoard, getSettings, listBoards, listLeads, markBoardScanned, setLeadState, setSettings, upsertBoard, upsertLeads } from "../../../lib/db";
 import { detectBoard, PROVIDERS, SUGGESTED_BOARDS, type Provider } from "../../../lib/job-sources";
 import { radarSettings, scanRadar } from "../../../lib/radar";
 
@@ -8,6 +8,21 @@ export const dynamic = "force-dynamic";
 async function state(db: Parameters<typeof listBoards>[0]) {
   const settings = await getSettings(db);
   return { leads: await listLeads(db), boards: await listBoards(db), settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, suggested: SUGGESTED_BOARDS.length };
+}
+
+const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
+
+function cleanLead(input: unknown) {
+  const lead = input && typeof input === "object" ? input as Record<string, unknown> : {};
+  const id = text(lead.id, 300);
+  const title = text(lead.title, 300);
+  if (!id || !title) return null;
+  const url = text(lead.url, 2000);
+  return {
+    id, title, provider: text(lead.provider, 40), company: text(lead.company, 200), location: text(lead.location, 300), country: text(lead.country, 80),
+    url: /^https?:\/\//i.test(url) ? url : "", postedAt: text(lead.postedAt, 40), snippet: text(lead.snippet, 600),
+    fitScore: Math.max(0, Math.min(100, Math.round(Number(lead.fitScore) || 0))), visaSignal: text(lead.visaSignal, 60), languageSignal: text(lead.languageSignal, 60),
+  };
 }
 
 export async function GET(request: Request) {
@@ -23,6 +38,20 @@ export async function POST(request: Request) {
         const report = await scanRadar(db);
         await setSettings(db, { radarLastScan: { ...report, at: new Date().toISOString() } });
         return json({ ...(await state(db)), report });
+      }
+      case "saveBoardScan": {
+        // Results of a scan run in the browser (see app/ui/radar-scan.ts): only light writes happen here.
+        const leads = (Array.isArray(body.leads) ? body.leads : []).slice(0, 300).map(cleanLead).filter((lead): lead is NonNullable<typeof lead> => lead !== null);
+        if (typeof body.boardId === "string" && body.boardId) await markBoardScanned(db, body.boardId, String(body.error || "").slice(0, 300));
+        return json({ newLeads: leads.length ? await upsertLeads(db, leads) : 0 });
+      }
+      case "finishScan": {
+        const report = body.report && typeof body.report === "object" ? body.report as Record<string, unknown> : {};
+        const count = (key: string) => Math.max(0, Math.round(Number(report[key]) || 0));
+        const errors = (Array.isArray(report.errors) ? report.errors : []).slice(0, 60).map((entry) => ({ source: String((entry as Record<string, unknown>)?.source || "").slice(0, 120), error: String((entry as Record<string, unknown>)?.error || "").slice(0, 300) }));
+        const saved = { boardsScanned: count("boardsScanned"), feedsScanned: count("feedsScanned"), matched: count("matched"), newLeads: count("newLeads"), errors, at: new Date().toISOString(), trigger: body.trigger === "auto" ? "auto" : "manual" };
+        await setSettings(db, { radarLastScan: saved });
+        return json({ ...(await state(db)), report: saved });
       }
       case "addBoard": {
         const detected = typeof body.url === "string" ? detectBoard(body.url) : null;

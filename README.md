@@ -17,9 +17,10 @@ A private job-search command centre for a move to Europe. It runs as a Cloudflar
   - It recommends a résumé version (26a/26b for Germany, 26c elsewhere, with a "data" variant).
   - It checks the salary against the 2026/2027 EU Blue Card and Dutch HSM / Irish CSEP thresholds.
   - It warns if you already applied to that role.
-- **Job radar:** scans Greenhouse, Lever, Ashby, Personio, Recruitee, SmartRecruiters, Workable and Teamtailor boards, plus the Bundesagentur für Arbeit and Arbeitnow feeds.
-  - Runs daily via a Cron Trigger, or on demand.
+- **Job radar:** scans Greenhouse, Lever, Ashby, Personio, Recruitee, SmartRecruiters, Workable and Teamtailor boards, plus the Arbeitnow feed.
+  - Runs automatically when you open the app and the last scan is over 20 hours old, or on demand.
   - Keeps only roles in your countries, scores them, and lets you save, dismiss or track a lead in one click.
+  - The browser does the parsing and scoring; the Worker only relays requests (`/api/relay`) and stores matches. This keeps it within the Workers Free plan's 10 ms CPU limit. Importing a job from its link works the same way.
 - **Insights:** a funnel, response time, conversion by source, country, résumé version, German requirement and fit, a weekly goal and streak, and tips drawn from your own data.
 - **Companies, Gone cold, Map, Form details:** the existing views. Form details now syncs through D1, so it follows you across devices.
 - **Data:** import a CSV export or the old Google Sheet, download or restore a JSON backup, and export a CSV.
@@ -32,7 +33,7 @@ npx wrangler login
 npx wrangler d1 create job-tracker
 ```
 
-Copy the `database_id` it prints into `wrangler.json` in place of `REPLACE_WITH_D1_DATABASE_ID`.
+Copy the `database_id` it prints into `wrangler.json` under `d1_databases`. The live deployment uses database `job-tracker` (`a22beb1d-…`, Western Europe).
 
 Applying migrations is optional, because the app creates its tables on first use. To apply them explicitly:
 
@@ -75,7 +76,15 @@ Running the Sheets import after a CSV import **fills in** the URLs, sources, con
 | `PORTAL_PASSWORD` | `npx wrangler secret put PORTAL_PASSWORD` | Overrides the built-in fallback password (recommended) |
 | `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN` | Worker secrets (optional) | Only for the one-time Sheets import; the legacy deployment is used if unset |
 
-The radar cron runs daily at 06:17 UTC (`triggers.crons` in `wrangler.json`). Its target countries, minimum score and remote preference are set in the **Job radar** view.
+Target countries, minimum score and remote preference are set in the **Job radar** view.
+
+**Background scans:** `worker/index.ts` has a `scheduled` handler that scans on the server. It needs the Workers Paid plan, because a full scan uses far more than the Free plan's 10 ms CPU. Without the paid plan, it fails with error 1102. On the paid plan, enable it by adding this to `wrangler.json`:
+
+```json
+"triggers": { "crons": ["17 6 * * *"] }
+```
+
+**Bundesagentur für Arbeit:** the parser is still in `lib/job-sources.ts`, but scans skip it. Since December 2026 the public job-search API answers 403 to its documented key.
 
 ## Run locally
 
