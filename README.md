@@ -74,6 +74,7 @@ Running the Sheets import after a CSV import **fills in** the URLs, sources, con
 | --- | --- | --- |
 | `DB` | D1 binding in `wrangler.json` | All data |
 | `PORTAL_PASSWORD` | `npx wrangler secret put PORTAL_PASSWORD` | **Required.** The portal password; login is disabled until it is set |
+| `SESSION_VERSION` | Worker secret (optional) | Change it to sign every browser out without changing the password |
 | `APPS_SCRIPT_TOKEN` (and optionally `APPS_SCRIPT_URL`) | Worker secrets | Only for **Import from Google Sheets** |
 
 Target countries, minimum score and remote preference are set in the **Job radar** view.
