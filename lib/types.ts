@@ -92,8 +92,10 @@ export type JobBoard = {
 export const REJECTED_STATUSES = ["Rejected", "Rejected – Interview", "Rejected – Offer"];
 export const ACTIVE_STATUSES = ["Applied", "Recruiter Screen", "Interview", "Technical Challenge", "Final Round", "Offer"];
 export const CONVERSATION_STATUSES = ["Recruiter Screen", "Interview", "Technical Challenge", "Final Round"];
-export const ALL_STATUSES = [...ACTIVE_STATUSES, "Selected", ...REJECTED_STATUSES, "Withdrawn"];
-export const TERMINAL_STATUSES = new Set(["Selected", "Withdrawn", ...REJECTED_STATUSES]);
+/** "Ghosted": closed by you after a long silence. It is not a reply, so analytics never count it as one. */
+export const SILENT_STATUSES = ["Withdrawn", "Ghosted"];
+export const ALL_STATUSES = [...ACTIVE_STATUSES, "Selected", ...REJECTED_STATUSES, ...SILENT_STATUSES];
+export const TERMINAL_STATUSES = new Set(["Selected", ...SILENT_STATUSES, ...REJECTED_STATUSES]);
 
 export const VISA_OPTIONS = ["Unknown", "Sponsorship offered", "No sponsorship", "Not needed"];
 export const LANGUAGE_OPTIONS = ["Unknown", "English only", "German a plus", "German required", "Dutch required"];

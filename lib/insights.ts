@@ -1,9 +1,10 @@
-import { CONVERSATION_STATUSES, isRejected, type Application } from "./types.ts";
+import { CONVERSATION_STATUSES, isRejected, SILENT_STATUSES, type Application } from "./types.ts";
 
 /** Funnel and conversion analytics derived from status history. Pure, so unit-tested. */
 
-const RESPONDED = (application: Application) => application.status !== "Applied" && application.status !== "Withdrawn"
-  || application.statusHistory.some((change) => change.toStatus !== "Applied" && change.toStatus !== "Withdrawn");
+const NO_REPLY = new Set(["Applied", ...SILENT_STATUSES]);
+const RESPONDED = (application: Application) => !NO_REPLY.has(application.status)
+  || application.statusHistory.some((change) => !NO_REPLY.has(change.toStatus));
 const reached = (application: Application, statuses: string[]) => statuses.includes(application.status) || application.statusHistory.some((change) => statuses.includes(change.toStatus));
 const INTERVIEW_PLUS = [...CONVERSATION_STATUSES, "Offer", "Selected", "Rejected – Interview", "Rejected – Offer"];
 const FINAL_PLUS = ["Final Round", "Offer", "Selected", "Rejected – Offer"];
@@ -38,7 +39,7 @@ export function breakdown(applications: Application[], keyOf: (application: Appl
 /** Days from applying to the first status change (any response, including rejection). */
 export function responseTimes(applications: Application[]) {
   return applications.map((application) => {
-    const first = application.statusHistory.find((change) => change.fromStatus && change.toStatus !== "Applied" && change.toStatus !== "Withdrawn");
+    const first = application.statusHistory.find((change) => change.fromStatus && !NO_REPLY.has(change.toStatus));
     if (!first) return null;
     return Math.max(0, Math.round((new Date(first.changedAt).getTime() - new Date(application.appliedAt).getTime()) / 86_400_000));
   }).filter((days): days is number => days !== null && Number.isFinite(days));
