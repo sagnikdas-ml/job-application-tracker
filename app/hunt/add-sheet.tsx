@@ -1,0 +1,189 @@
+"use client";
+
+import { type ClipboardEvent, type FormEvent, useMemo, useState } from "react";
+import { normalizeCompanyName } from "../../lib/company-catalog";
+import { analyzeJob } from "../../lib/fit";
+import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS, RESUME_VERSIONS, VISA_OPTIONS, type Application } from "../../lib/types";
+import { parseSalaryMin } from "../../lib/visa";
+import { CITY_SUGGESTIONS } from "./cities";
+import { FitCard, PermitCheck } from "./fit";
+import { CLOSE_OPTIONS, dateInput, formatDate, fromDateInput, STAGES } from "./model";
+import { Icon, Kbd, Sheet, StageChip } from "./ui";
+
+export const SOURCES = ["Company website", "LinkedIn", "Job radar", "Referral", "Recruiter", "Arbeitnow", "Foorilla", "EnglishJobs.de", "Indeed", "Other"];
+export type Draft = Partial<Omit<Application, "followUps" | "interviews" | "statusHistory">>;
+
+type Fields = {
+  company: string; position: string; city: string; country: string; workMode: string; source: string; resumeVersion: string; status: string; appliedAt: string;
+  salaryRange: string; deadlineAt: string; jobUrl: string; contactName: string; contactEmail: string; contactUrl: string; priority: number; notes: string;
+  visaSponsorship: string; languageRequirement: string; nextAction: string; nextActionAt: string;
+};
+
+function initialFields(source: Draft): Fields {
+  return {
+    company: source.company || "", position: source.position || "", city: source.city || "", country: source.country || "", workMode: source.workMode || "",
+    source: source.source || "Company website", resumeVersion: source.resumeVersion || "", status: source.status || "Applied", appliedAt: dateInput(source.appliedAt || Date.now()),
+    salaryRange: source.salaryRange || "", deadlineAt: source.deadlineAt ? dateInput(source.deadlineAt) : "", jobUrl: source.jobUrl || "", contactName: source.contactName || "",
+    contactEmail: source.contactEmail || "", contactUrl: source.contactUrl || "", priority: source.priority || 2, notes: source.notes || "",
+    visaSponsorship: source.visaSponsorship || "Unknown", languageRequirement: source.languageRequirement || "Unknown", nextAction: source.nextAction || "", nextActionAt: source.nextActionAt ? dateInput(source.nextActionAt) : "",
+  };
+}
+
+const looksLikeUrl = (text: string) => /^https?:\/\/\S+$/i.test(text.trim());
+
+type Props = { application?: Application | null; prefill?: Draft; applications: Application[]; onClose: () => void; onSave: (payload: Record<string, unknown>) => Promise<boolean> };
+
+export default function AddSheet({ application, prefill = {}, applications, onClose, onSave }: Props) {
+  const editing = Boolean(application);
+  const [fields, setFields] = useState<Fields>(() => initialFields(application || prefill));
+  const [magic, setMagic] = useState("");
+  const [reading, setReading] = useState(false);
+  const [note, setNote] = useState("");
+  const [showMore, setShowMore] = useState(editing || Boolean(prefill.contactName || prefill.salaryRange));
+  const [saving, setSaving] = useState(false);
+  const set = <K extends keyof Fields>(key: K, value: Fields[K]) => setFields((current) => ({ ...current, [key]: value }));
+
+  const analysis = useMemo(() => fields.notes.trim().length >= 160 ? analyzeJob({ title: fields.position, text: fields.notes, country: fields.country || (fields.city ? "" : "Germany") }) : null, [fields.notes, fields.position, fields.country, fields.city]);
+  const duplicate = useMemo(() => {
+    const company = normalizeCompanyName(fields.company);
+    const position = fields.position.trim().toLowerCase();
+    if (!company || !position) return null;
+    return applications.find((entry) => entry.id !== application?.id && normalizeCompanyName(entry.company) === company && entry.position.trim().toLowerCase() === position) || null;
+  }, [applications, application, fields.company, fields.position]);
+  const salaryMin = parseSalaryMin(fields.salaryRange);
+
+  /** Only fills empty fields, so nothing typed by hand is overwritten. */
+  function fill(values: Partial<Record<keyof Fields, string | undefined>>) {
+    const updates: Partial<Record<keyof Fields, string>> = {};
+    for (const [key, raw] of Object.entries(values) as [keyof Fields, string | undefined][]) {
+      if (!raw) continue;
+      const existing = String(fields[key] ?? "");
+      if (existing.trim() && existing !== "Unknown") continue;
+      updates[key] = key === "deadlineAt" ? dateInput(raw) : raw;
+    }
+    // Re-check against the latest state, in case the user typed while a link was being read.
+    setFields((current) => {
+      const next = { ...current };
+      for (const [key, value] of Object.entries(updates) as [keyof Fields, string][]) {
+        const existing = String(current[key] ?? "");
+        if (!existing.trim() || existing === "Unknown") (next as Record<string, unknown>)[key] = value;
+      }
+      return next;
+    });
+    return Object.keys(updates);
+  }
+
+  async function readMagic(text = magic) {
+    const value = text.trim();
+    if (!value) return;
+    setReading(true);
+    setNote("");
+    try {
+      const { extractJobDescription } = await import("../../lib/jd-extract");
+      if (looksLikeUrl(value)) {
+        const [{ importJobFromUrl }, { relayFetch }] = await Promise.all([import("../../lib/job-sources"), import("./relay")]);
+        const job = await importJobFromUrl(value, relayFetch);
+        const extracted = job.description ? extractJobDescription(job.description) : {};
+        fill({ ...extracted, company: job.company || extracted.company, position: job.position || extracted.position, city: job.city || extracted.city, country: job.country, workMode: job.workMode || extracted.workMode, salaryRange: job.salaryRange || extracted.salaryRange, deadlineAt: job.deadlineAt, jobUrl: value, notes: job.description });
+        setNote(`Read via ${job.method}. Check the fields below.`);
+      } else {
+        fill({ ...extractJobDescription(value), notes: value });
+        setNote("Filled what I could find in the description. Check the fields below.");
+      }
+      setMagic("");
+    } catch (error) {
+      setNote(`${error instanceof Error ? error.message : "Couldn't read that"}. Paste the job description text instead.`);
+    } finally { setReading(false); }
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const text = event.clipboardData.getData("text");
+    if (looksLikeUrl(text) || text.trim().length > 200) { event.preventDefault(); setMagic(text); void readMagic(text); }
+  }
+
+  function useAnalysis() {
+    if (!analysis) return;
+    const filled = fill({ resumeVersion: analysis.recommendedResume, languageRequirement: analysis.language === "Unknown" ? "" : analysis.language, visaSponsorship: analysis.visa === "Unknown" ? "" : analysis.visa, workMode: analysis.workMode });
+    setNote(filled.length ? "Applied the analysis to empty fields." : "Those fields are already set.");
+  }
+
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
+    if (!fields.company.trim() || !fields.position.trim()) { setNote("Company and role are required."); return; }
+    setSaving(true);
+    const payload: Record<string, unknown> = {
+      ...fields, salaryMin: parseSalaryMin(fields.salaryRange) ?? "",
+      appliedAt: fields.appliedAt && fields.appliedAt !== dateInput(application?.appliedAt || Date.now()) ? fromDateInput(fields.appliedAt) : application ? undefined : new Date().toISOString(),
+      deadlineAt: fromDateInput(fields.deadlineAt), nextActionAt: fromDateInput(fields.nextActionAt),
+    };
+    if (payload.appliedAt === undefined) delete payload.appliedAt;
+    if (analysis) payload.fitScore = analysis.score;
+    const ok = await onSave(payload);
+    setSaving(false);
+    if (ok) onClose();
+  }
+
+  const chips = (key: "source" | "resumeVersion" | "workMode", options: string[], allowEmpty = false) => <div className="chips" role="radiogroup">
+    {options.map((option) => <button type="button" key={option} role="radio" aria-checked={fields[key] === option} className={fields[key] === option ? "on" : ""} onClick={() => set(key, allowEmpty && fields[key] === option ? "" : option)}>{option}</button>)}
+  </div>;
+
+  return <Sheet title={editing ? `Edit ${application!.company}` : "Add an application"} subtitle={editing ? `${application!.position} · applied ${formatDate(application!.appliedAt)}` : "Paste a link or a job description — the rest fills itself."} onClose={onClose} width={640}
+    footer={<>
+      <span className="foot-hint"><Kbd>⌘</Kbd><Kbd>↵</Kbd> to save</span>
+      <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+      <button type="submit" form="add-form" className="btn primary" disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Save application"}</button>
+    </>}>
+    <form id="add-form" className="add-form" onSubmit={submit} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); void submit(); } }}>
+      {!editing && <div className={`magic ${reading ? "busy" : ""}`}>
+        <Icon name="sparkle" size={18} />
+        <textarea value={magic} onChange={(event) => setMagic(event.target.value)} onPaste={onPaste} rows={magic.length > 80 ? 5 : 2} placeholder="Paste a job link (Greenhouse, Ashby, Lever, Personio, company site…) or the full job description" autoFocus aria-label="Job link or description" />
+        {magic.trim() && <button type="button" className="btn sm primary" onClick={() => void readMagic()} disabled={reading}>{reading ? "Reading…" : looksLikeUrl(magic) ? "Read link" : "Read text"}</button>}
+      </div>}
+      {note && <p className="form-note" role="status">{note}</p>}
+      {duplicate && <p className="warn-box"><Icon name="bell" size={15} />You already have <b>{duplicate.company} · {duplicate.position}</b> ({duplicate.status}, {formatDate(duplicate.appliedAt)}). Saving adds a second one.</p>}
+      {analysis && <FitCard analysis={analysis} onUse={useAnalysis} />}
+
+      <div className="grid-2">
+        <label className="field"><span>Company</span><input value={fields.company} onChange={(event) => set("company", event.target.value)} list="hunt-companies" placeholder="e.g. Adyen" required /></label>
+        <label className="field"><span>Role</span><input value={fields.position} onChange={(event) => set("position", event.target.value)} list="hunt-roles" placeholder="e.g. Senior Data Engineer" required /></label>
+        <label className="field"><span>City</span><input value={fields.city} onChange={(event) => set("city", event.target.value)} list="hunt-cities" placeholder="e.g. Berlin" /></label>
+        <label className="field"><span>Country</span><input value={fields.country} onChange={(event) => set("country", event.target.value)} list="hunt-countries" placeholder="e.g. Germany" /></label>
+      </div>
+      <div className="field"><span>Work mode</span>{chips("workMode", ["On-site", "Hybrid", "Remote"], true)}</div>
+      <div className="field"><span>Found via</span>{chips("source", SOURCES)}</div>
+      <div className="field"><span>Résumé sent{analysis && <em> · suggested {analysis.recommendedResume}</em>}</span>{chips("resumeVersion", RESUME_VERSIONS, true)}</div>
+
+      <div className="grid-2">
+        <label className="field"><span>Stage</span><select value={fields.status} onChange={(event) => set("status", event.target.value)}>
+          <optgroup label="Pipeline">{STAGES.map((stage) => <option key={stage.status} value={stage.status}>{stage.short}</option>)}</optgroup>
+          <optgroup label="Closed">{[{ status: "Selected", label: "Accepted an offer" }, ...CLOSE_OPTIONS].map((option) => <option key={option.status} value={option.status}>{option.label}</option>)}</optgroup>
+        </select></label>
+        <label className="field"><span>Applied on</span><input type="date" value={fields.appliedAt} max={dateInput()} onChange={(event) => set("appliedAt", event.target.value)} /></label>
+        <label className="field wide"><span>Job link</span><input type="url" value={fields.jobUrl} onChange={(event) => set("jobUrl", event.target.value)} placeholder="https://…" /></label>
+      </div>
+
+      <button type="button" className={`disclosure ${showMore ? "open" : ""}`} onClick={() => setShowMore((value) => !value)}><Icon name="chevronRight" size={15} />Salary, contact, visa &amp; next step</button>
+      {showMore && <div className="grid-2">
+        <label className="field"><span>Salary</span><input value={fields.salaryRange} onChange={(event) => set("salaryRange", event.target.value)} placeholder="e.g. €65k–€78k" />{salaryMin !== null && <small>Read as €{salaryMin.toLocaleString("en-DE")}/year minimum</small>}</label>
+        <label className="field"><span>Apply by</span><input type="date" value={fields.deadlineAt} onChange={(event) => set("deadlineAt", event.target.value)} /></label>
+        <label className="field"><span>Contact</span><input value={fields.contactName} onChange={(event) => set("contactName", event.target.value)} placeholder="Recruiter or hiring manager" /></label>
+        <label className="field"><span>Contact email</span><input type="email" value={fields.contactEmail} onChange={(event) => set("contactEmail", event.target.value)} placeholder="name@company.com" /></label>
+        <label className="field wide"><span>Contact profile</span><input type="url" value={fields.contactUrl} onChange={(event) => set("contactUrl", event.target.value)} placeholder="https://linkedin.com/in/…" /></label>
+        <label className="field"><span>Visa sponsorship</span><select value={fields.visaSponsorship} onChange={(event) => set("visaSponsorship", event.target.value)}>{VISA_OPTIONS.map((option) => <option key={option}>{option}</option>)}</select></label>
+        <label className="field"><span>Language</span><select value={fields.languageRequirement} onChange={(event) => set("languageRequirement", event.target.value)}>{LANGUAGE_OPTIONS.map((option) => <option key={option}>{option}</option>)}</select></label>
+        <label className="field"><span>Next step</span><input value={fields.nextAction} onChange={(event) => set("nextAction", event.target.value)} placeholder="e.g. Message the hiring manager" /></label>
+        <label className="field"><span>Next step on</span><input type="date" value={fields.nextActionAt} onChange={(event) => set("nextActionAt", event.target.value)} /></label>
+        <div className="field wide"><PermitCheck country={fields.country} city={fields.city} salaryMin={salaryMin} /></div>
+      </div>}
+
+      <label className="field"><span>Job description &amp; notes {analysis ? <em>· scored</em> : <em>· paste the JD to get a fit score</em>}</span><textarea rows={fields.notes ? 8 : 4} value={fields.notes} onChange={(event) => set("notes", event.target.value)} placeholder="The full job description powers the fit score, gap analysis and résumé suggestion." /></label>
+      <label className="star-toggle"><input type="checkbox" checked={fields.priority === 1} onChange={(event) => set("priority", event.target.checked ? 1 : 2)} /><Icon name="star" size={16} />Dream role — pin it to the top</label>
+      {editing && <p className="muted small">Current stage: <StageChip status={application!.status} size="sm" /></p>}
+
+      <datalist id="hunt-companies">{[...new Set(applications.map((entry) => entry.company))].sort().map((name) => <option key={name} value={name} />)}</datalist>
+      <datalist id="hunt-roles">{[...new Set(applications.map((entry) => entry.position))].sort().map((name) => <option key={name} value={name} />)}</datalist>
+      <datalist id="hunt-cities">{CITY_SUGGESTIONS.map((name) => <option key={name} value={name} />)}</datalist>
+      <datalist id="hunt-countries">{COUNTRY_OPTIONS.map((name) => <option key={name} value={name} />)}</datalist>
+    </form>
+  </Sheet>;
+}

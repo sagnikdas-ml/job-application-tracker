@@ -43,7 +43,7 @@ const COUNTRY_WORDS: [RegExp, string][] = [
   [/\b(?:germany|deutschland|berlin|munich|münchen|muenchen|hamburg|frankfurt|cologne|köln|stuttgart|nuremberg|nürnberg|düsseldorf|dusseldorf|leipzig|dresden|heidelberg|karlsruhe|walldorf|erlangen|bonn|hannover|mannheim|darmstadt|potsdam|aachen|freiburg|bremen|essen|dortmund|ingolstadt|regensburg|augsburg|tübingen|jena|münster|muenster|wuppertal|weimar|freising|kaiserslautern|bielefeld|bochum|kiel|lübeck|rostock|magdeburg|mainz|wiesbaden|würzburg|göttingen|ulm|garching|paderborn|osnabrück|oldenburg|saarbrücken|braunschweig|wolfsburg|halle|chemnitz|erfurt|kassel|koblenz|trier|konstanz)\b/i, "Germany"],
   [/\b(?:netherlands|nederland|holland|amsterdam|rotterdam|utrecht|eindhoven|the hague|den haag|delft|leiden|groningen|veldhoven|nijmegen)\b/i, "Netherlands"],
   [/\b(?:ireland|dublin|cork|galway|limerick|waterford)\b/i, "Ireland"],
-  [/\b(?:austria|österreich|vienna|wien|graz|linz)\b/i, "Austria"], [/\b(?:switzerland|schweiz|zurich|zürich|geneva|basel|lausanne|zug|bern)\b/i, "Switzerland"],
+  [/\b(?:austria|österreich|vienna|wien|graz|linz)\b/i, "Austria"], [/\b(?:switzerland|schweiz|zurich|zürich|geneva|basel|lausanne|zug|bern|lucerne|luzern|lugano|winterthur|st\. gallen)\b/i, "Switzerland"],
   [/\b(?:belgium|brussels|antwerp|ghent|leuven)\b/i, "Belgium"], [/\b(?:luxembourg)\b/i, "Luxembourg"], [/\b(?:france|paris|lyon|toulouse|grenoble)\b/i, "France"],
   [/\b(?:spain|madrid|barcelona|valencia)\b/i, "Spain"], [/\b(?:portugal|lisbon|porto)\b/i, "Portugal"], [/\b(?:denmark|copenhagen|aarhus)\b/i, "Denmark"],
   [/\b(?:sweden|stockholm|gothenburg|malmö)\b/i, "Sweden"], [/\b(?:finland|helsinki)\b/i, "Finland"], [/\b(?:poland|warsaw|krakow|kraków|wroclaw|wrocław|gdansk)\b/i, "Poland"],
