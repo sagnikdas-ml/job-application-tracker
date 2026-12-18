@@ -57,3 +57,12 @@ test("templates personalise company, role and contact", () => {
   assert.match(body, /^Hi Jane,/);
   assert.match(body, /Acme/);
 });
+
+test("ghosted applications are closed but never count as a reply", async () => {
+  const { isTerminal } = await import("../lib/types.ts");
+  const ghosted = app({ id: "g", status: "Ghosted", statusHistory: [{ id: "h1", applicationId: "g", fromStatus: "", toStatus: "Applied", changedAt: day(-50) }, { id: "h2", applicationId: "g", fromStatus: "Applied", toStatus: "Ghosted", changedAt: day(-1) }] });
+  assert.ok(isTerminal("Ghosted"));
+  assert.equal(funnel([ghosted])[1].count, 0, "ghosting is not hearing back");
+  assert.deepEqual(responseTimes([ghosted]), []);
+  assert.ok(!computeActions([ghosted], NOW).some((item) => item.application.id === "g"), "closed: no nudges");
+});

@@ -3,7 +3,7 @@
 import { fetchArbeitnow, fetchBoard, type Provider, type RawJob } from "../../lib/job-sources";
 import { radarSettings, scoreJobs } from "../../lib/radar";
 import type { JobBoard } from "../../lib/types";
-import { api } from "./shared";
+import { api } from "./store";
 import { relayFetch } from "./relay";
 
 export type BrowserScanReport = { boardsScanned: number; feedsScanned: number; matched: number; newLeads: number; errors: { source: string; error: string }[] };
