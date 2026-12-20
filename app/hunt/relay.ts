@@ -2,7 +2,8 @@
 
 import { ResponseTooLargeError, type Fetcher } from "../../lib/job-sources";
 
-const MAX_CHARS = 6_000_000;
+// The browser parses large boards easily (OpenAI's Ashby board is ~16 MB), so only refuse truly huge bodies.
+const MAX_CHARS = 40_000_000;
 
 /** Browser-side fetcher: the Worker relays the request (no CORS), the browser does the parsing. */
 export const relayFetch: Fetcher = async (url, init = {}) => {

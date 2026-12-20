@@ -140,7 +140,7 @@ function splitHostSlug(slug: string) {
 }
 
 /** One keyword search on a large employer's career site. Workday's search is the only one that needs a POST. */
-export function searchUrl(provider: Provider, slug: string, term: string, offset = 0): { url: string; init?: { method: "POST"; body: string; headers: Record<string, string> } } {
+export function searchUrl(provider: Provider, slug: string, term: string, offset = 0, variant: "default" | "pcsx" = "default"): { url: string; init?: { method: "POST"; body: string; headers: Record<string, string> } } {
   switch (provider) {
     case "workday": {
       const { host, tenant, site } = workdayParts(slug);
@@ -150,6 +150,8 @@ export function searchUrl(provider: Provider, slug: string, term: string, offset
       return { url: `https://${slug.replace(/\/+$/, "")}/search/?${new URLSearchParams({ q: term, sortColumn: "referencedate", sortDirection: "desc", startrow: String(offset) })}` };
     case "eightfold": {
       const { host, domain } = splitHostSlug(slug);
+      // Newer Eightfold sites (Microsoft, Siemens…) only serve the PCSX search API; older ones the v2 API.
+      if (variant === "pcsx") return { url: `https://${host}/api/pcsx/search?${new URLSearchParams({ domain, query: term, location: "", start: String(offset), sort_by: "relevance" })}` };
       return { url: `https://${host}/api/apply/v2/jobs?${new URLSearchParams({ domain, query: term, start: String(offset), num: "50", sort_by: "relevance" })}` };
     }
     case "amazon": {
@@ -417,7 +419,8 @@ export async function fetchBoard(provider: Provider, slug: string, company: stri
   } catch (error) {
     // Very large Greenhouse boards (Anthropic, Stripe…) exceed 5 MB with descriptions included:
     // fall back to the compact listing, so roles are still found and scored on title and location.
-    if (provider !== "greenhouse" || !(error instanceof ResponseTooLargeError)) throw error;
+    // A body cut off mid-stream fails to parse (SyntaxError): the compact listing is small enough to arrive whole.
+    if (provider !== "greenhouse" || !(error instanceof ResponseTooLargeError || error instanceof SyntaxError)) throw error;
     return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug).replace("?content=true", "")));
   }
 }
@@ -428,9 +431,18 @@ export async function searchBoard(provider: Provider, slug: string, company: str
   const queries = [...new Set((terms.length ? terms : DEFAULT_SEARCH_TERMS).map((term) => term.trim()).filter(Boolean))].slice(0, MAX_SEARCH_TERMS);
   let lastError: unknown = null;
   let succeeded = 0;
+  let variant: "default" | "pcsx" = "default";
   for (const term of queries) {
     try {
-      const request = searchUrl(provider, slug, term);
+      if (provider === "eightfold" && !succeeded && variant === "default") {
+        try {
+          const request = searchUrl(provider, slug, term);
+          for (const job of parseBoard(provider, slug, company, await fetcher(request.url, request.init))) if (!jobs.has(job.externalId)) jobs.set(job.externalId, job);
+          succeeded += 1;
+          continue;
+        } catch { variant = "pcsx"; }
+      }
+      const request = searchUrl(provider, slug, term, 0, variant);
       for (const job of parseBoard(provider, slug, company, await fetcher(request.url, request.init))) if (!jobs.has(job.externalId)) jobs.set(job.externalId, job);
       succeeded += 1;
     } catch (error) { lastError = error; }
