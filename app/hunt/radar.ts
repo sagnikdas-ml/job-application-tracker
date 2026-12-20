@@ -7,7 +7,15 @@ import { api, type Notify } from "./store";
 
 export type RadarSettings = { keywords: string[]; excludeTitle: string[]; countries: string[]; remoteEurope: boolean; publicFeeds: boolean; minScore: number };
 export type ScanReport = { boardsScanned: number; feedsScanned: number; matched: number; newLeads: number; errors: { source: string; error: string }[]; at?: string; trigger?: string };
-export type RadarState = { leads: JobLead[]; boards: JobBoard[]; settings: RadarSettings; lastScan: ScanReport | null; suggested: { group: string; total: number; missing: string[] }[]; report?: ScanReport };
+export type RadarState = { leads: JobLead[]; boards: JobBoard[]; settings: RadarSettings; lastScan: ScanReport | null; suggested: { group: string; total: number; missing: string[] }[]; report?: ScanReport;
+  phdLeads: JobLead[]; phdFeeds: JobBoard[]; phd: PhdSettings; phdSuggested: number };
+export type PhdSettings = { enabled: boolean; countries: string[]; minScore: number; searchTerms: string[]; industry: boolean };
+
+/** Job leads and PhD leads live in separate lists; triage updates whichever holds the lead. */
+function withLeadState(state: RadarState, id: string, next: JobLead["state"]): RadarState {
+  const update = (list: JobLead[]) => list.map((entry) => entry.id === id ? { ...entry, state: next } : entry);
+  return { ...state, leads: update(state.leads), phdLeads: update(state.phdLeads || []) };
+}
 
 const SCAN_EVERY_MS = 20 * 3_600_000;
 
@@ -37,15 +45,15 @@ export function useRadar(notify: Notify, enabled: boolean) {
   /** Triage: optimistic, with undo back to the previous state. */
   const setLead = useCallback(async (lead: JobLead, next: JobLead["state"], message?: string, applicationId = "") => {
     const previous = lead.state;
-    setState((current) => current && { ...current, leads: current.leads.map((entry) => entry.id === lead.id ? { ...entry, state: next } : entry) });
+    setState((current) => current && withLeadState(current, lead.id, next));
     try {
       await api("/api/radar", { action: "setLead", id: lead.id, state: next, applicationId });
       if (message) notify(message, async () => {
-        setState((current) => current && { ...current, leads: current.leads.map((entry) => entry.id === lead.id ? { ...entry, state: previous } : entry) });
+        setState((current) => current && withLeadState(current, lead.id, previous));
         await api("/api/radar", { action: "setLead", id: lead.id, state: previous }).catch(() => undefined);
       });
     } catch (cause) {
-      setState((current) => current && { ...current, leads: current.leads.map((entry) => entry.id === lead.id ? { ...entry, state: previous } : entry) });
+      setState((current) => current && withLeadState(current, lead.id, previous));
       notify(cause instanceof Error ? cause.message : "Couldn't update the lead");
     }
   }, [notify]);

@@ -1,19 +1,28 @@
 import { handle, json, readJson } from "../../../lib/api";
 import { deleteBoard, getSettings, listBoards, listLeads, markBoardScanned, setLeadState, setSettings, upsertBoard, upsertLeads } from "../../../lib/db";
 import { BOARD_GROUPS, detectBoard, PROVIDERS, SUGGESTED_BOARDS, type Provider } from "../../../lib/job-sources";
+import { isPhdLeadId, phdSettings, SUGGESTED_PHD_FEEDS } from "../../../lib/phd";
 import { radarSettings, scanRadar } from "../../../lib/radar";
 
 export const dynamic = "force-dynamic";
 
 async function state(db: Parameters<typeof listBoards>[0]) {
   const settings = await getSettings(db);
-  const boards = await listBoards(db);
-  const have = new Set(boards.map((board) => board.id));
+  const allBoards = await listBoards(db);
+  const boards = allBoards.filter((board) => board.provider !== "feed");
+  const have = new Set(allBoards.map((board) => board.id));
   const suggested = BOARD_GROUPS.map((group) => {
     const list = SUGGESTED_BOARDS.filter((board) => board.group === group);
     return { group, total: list.length, missing: list.filter((board) => !have.has(`${board.provider}:${board.slug}`.toLowerCase())).map((board) => board.company) };
   });
-  return { leads: await listLeads(db), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, suggested };
+  const leads = await listLeads(db);
+  const phdFeeds = allBoards.filter((board) => board.provider === "feed");
+  return {
+    leads: leads.filter((lead) => !isPhdLeadId(lead.id)), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, suggested,
+    // PhD positions: their own leads (ids "phd:…"), feeds and filters, scanned in the same pass as jobs.
+    phdLeads: leads.filter((lead) => isPhdLeadId(lead.id)), phdFeeds, phd: phdSettings(settings.phd),
+    phdSuggested: SUGGESTED_PHD_FEEDS.filter((feed) => !have.has(`feed:${feed.url}`.toLowerCase())).length,
+  };
 }
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
@@ -67,6 +76,22 @@ export async function POST(request: Request) {
         await upsertBoard(db, { company: String(body.company || "").trim() || slug, provider, slug });
         return json(await state(db));
       }
+      case "addPhdFeed": {
+        let url: URL;
+        try { url = new URL(String(body.url || "").trim()); } catch { return json({ error: "Paste the feed's full address (RSS or Atom), starting with https://" }, 400); }
+        if (!/^https?:$/.test(url.protocol)) return json({ error: "Only http(s) feeds can be added" }, 400);
+        const detected = detectBoard(url.toString());
+        // A careers link from a supported job board works here too: PhD roles are picked out of it.
+        if (detected) await upsertBoard(db, { company: String(body.name || "").trim() || detected.slug, provider: detected.provider, slug: detected.slug });
+        else await upsertBoard(db, { company: String(body.name || "").trim() || url.hostname.replace(/^www\./, ""), provider: "feed", slug: url.toString() });
+        return json(await state(db));
+      }
+      case "seedPhdFeeds":
+        for (const feed of SUGGESTED_PHD_FEEDS) await upsertBoard(db, { company: feed.name, provider: "feed", slug: feed.url });
+        return json(await state(db));
+      case "savePhdSettings":
+        await setSettings(db, { phd: phdSettings(body.settings) });
+        return json(await state(db));
       case "seedSuggested":
         for (const board of SUGGESTED_BOARDS) if (!body.group || board.group === body.group) await upsertBoard(db, board);
         return json(await state(db));

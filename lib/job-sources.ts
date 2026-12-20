@@ -4,15 +4,15 @@
  * fetchers wrap them with timeouts. Everything runs in the Worker, never in the browser.
  */
 
-export type Provider = "ashby" | "greenhouse" | "lever" | "lever-eu" | "personio" | "recruitee" | "smartrecruiters" | "workable" | "teamtailor" | "workday" | "successfactors" | "eightfold" | "amazon";
-export const PROVIDERS: Provider[] = ["ashby", "greenhouse", "lever", "lever-eu", "personio", "recruitee", "smartrecruiters", "workable", "teamtailor", "workday", "successfactors", "eightfold", "amazon"];
+export type Provider = "ashby" | "greenhouse" | "lever" | "lever-eu" | "personio" | "recruitee" | "smartrecruiters" | "workable" | "teamtailor" | "workday" | "successfactors" | "eightfold" | "amazon" | "feed";
+export const PROVIDERS: Provider[] = ["ashby", "greenhouse", "lever", "lever-eu", "personio", "recruitee", "smartrecruiters", "workable", "teamtailor", "workday", "successfactors", "eightfold", "amazon", "feed"];
 /**
  * Large employers (Workday, SAP SuccessFactors, Eightfold, Amazon) list thousands of roles worldwide, so instead of
  * downloading the whole board these providers are searched once per keyword and only the hits are parsed.
  */
 export const SEARCH_PROVIDERS: Provider[] = ["workday", "successfactors", "eightfold", "amazon"];
 export const DEFAULT_SEARCH_TERMS = ["machine learning", "data engineer", "AI engineer", "data scientist", "MLOps"];
-const MAX_SEARCH_TERMS = 6;
+const MAX_SEARCH_TERMS = 8;
 
 export type RawJob = {
   externalId: string;
@@ -123,6 +123,7 @@ export function boardUrl(provider: Provider, slug: string) {
     case "smartrecruiters": return `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(slug)}/postings?limit=100`;
     case "workable": return `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(slug)}`;
     case "teamtailor": return `https://${encodeURIComponent(slug)}.teamtailor.com/jobs.rss`;
+    case "feed": return slug; // the feed's own address (RSS or Atom)
     default: return searchUrl(provider, slug, DEFAULT_SEARCH_TERMS[0]).url;
   }
 }
@@ -178,6 +179,7 @@ export function careersPageUrl(provider: Provider, slug: string) {
     case "smartrecruiters": return `https://jobs.smartrecruiters.com/${slug}`;
     case "workable": return `https://apply.workable.com/${slug}`;
     case "teamtailor": return `https://${slug}.teamtailor.com/jobs`;
+    case "feed": return slug;
     case "workday": { const { host, site } = workdayParts(slug); return `${host}/${site}`; }
     case "successfactors": return `https://${slug.replace(/\/+$/, "")}/search/`;
     case "eightfold": { const { host, domain } = splitHostSlug(slug); return `https://${host}/careers?domain=${encodeURIComponent(domain)}`; }
@@ -243,6 +245,7 @@ export function parseBoard(provider: Provider, slug: string, company: string, bo
     }).filter((job) => job.title && job.url);
   }
   if (provider === "successfactors") return parseSuccessFactors(slug, company, body);
+  if (provider === "feed") return parseFeed(slug, company, body);
   const data = JSON.parse(body) as unknown;
   switch (provider) {
     case "workday": {
@@ -317,6 +320,33 @@ export function parseBoard(provider: Provider, slug: string, company: string, bo
       }).filter((job) => job.externalId && job.title);
   }
   return [];
+}
+
+// ---------- RSS / Atom feeds (university job pages, jobs.ac.uk, …) ----------
+
+const TLD_COUNTRY: Record<string, string> = { de: "Germany", nl: "Netherlands", ie: "Ireland", uk: "United Kingdom", at: "Austria", ch: "Switzerland", be: "Belgium", lu: "Luxembourg", fr: "France", es: "Spain", pt: "Portugal", it: "Italy", dk: "Denmark", se: "Sweden", fi: "Finland", no: "Norway", pl: "Poland", cz: "Czechia", ee: "Estonia" };
+function feedTag(block: string, name: string) {
+  const match = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i"));
+  return match ? match[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").trim() : "";
+}
+
+/** Parses an RSS 2.0 or Atom feed. The feed's address supplies a default country (.de → Germany, .ac.uk → UK). */
+export function parseFeed(feedUrl: string, source: string, body: string): RawJob[] {
+  let host = "";
+  try { host = new URL(feedUrl).hostname; } catch { /* keep empty */ }
+  const fallbackCountry = TLD_COUNTRY[host.split(".").pop() || ""] || "";
+  const blocks = [...body.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map((match) => match[0]);
+  const entries = blocks.length ? blocks : [...body.matchAll(/<entry[\s>][\s\S]*?<\/entry>/gi)].map((match) => match[0]);
+  return entries.map((block) => {
+    const link = decodeEntities(feedTag(block, "link") || block.match(/<link[^>]+href="([^"]+)"/i)?.[1] || feedTag(block, "guid"));
+    const title = htmlToText(feedTag(block, "title"));
+    const description = htmlToText(feedTag(block, "description") || feedTag(block, "content:encoded") || feedTag(block, "summary") || feedTag(block, "content"));
+    const location = htmlToText(feedTag(block, "location") || feedTag(block, "job:location") || "");
+    const country = normalizeCountry("", `${location} ${title}`) || fallbackCountry;
+    const date = feedTag(block, "pubDate") || feedTag(block, "published") || feedTag(block, "updated") || feedTag(block, "dc:date");
+    const time = Date.parse(date);
+    return { externalId: (feedTag(block, "guid") || link || title).slice(-200), company: source, title, location: location || country, country, url: link, postedAt: Number.isFinite(time) ? new Date(time).toISOString() : "", description };
+  }).filter((job) => job.title && job.url);
 }
 
 /** Bundesagentur für Arbeit job search (Germany's federal job board). */

@@ -26,11 +26,11 @@ function useLeadFilters(scope: string) {
   return [filters, update] as const;
 }
 
-function Leads({ state: wanted }: { state: "new" | "saved" }) {
+export function Leads({ state: wanted, pool = "jobs" }: { state: "new" | "saved"; pool?: "jobs" | "phd" }) {
   const { radar, trackLead } = useWorkspace();
-  const [filters, setFilter] = useLeadFilters(wanted);
+  const [filters, setFilter] = useLeadFilters(pool === "phd" ? `phd-${wanted}` : wanted);
   const [cursor, setCursor] = useState(0);
-  const all = useMemo(() => (radar.state?.leads || []).filter((lead) => lead.state === wanted), [radar.state, wanted]);
+  const all = useMemo(() => ((pool === "phd" ? radar.state?.phdLeads : radar.state?.leads) || []).filter((lead) => lead.state === wanted), [radar.state, wanted, pool]);
   const leads = useMemo(() => filterLeads(all, filters), [all, filters]);
   const active = Math.min(cursor, Math.max(leads.length - 1, 0));
   const current: JobLead | undefined = leads[active];
@@ -57,12 +57,12 @@ function Leads({ state: wanted }: { state: "new" | "saved" }) {
         <button type="button" className="btn" onClick={() => void radar.scan()} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
       </div>}
     </div>
-    <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} />
+    <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} kind={pool} />
     {radar.error && <p className="warn-box">{radar.error}</p>}
     {leads.length
       ? <div className="lead-list">{leads.map((lead, index) => <LeadRow key={lead.id} lead={lead} selected={index === active} onSelect={() => setCursor(index)} />)}</div>
       : <Empty icon={wanted === "saved" ? "bookmark" : "discover"} title={!radar.state ? "Loading leads…" : wanted === "saved" ? "Nothing saved" : all.length ? "Nothing matches these filters" : "You're through all the leads"}>
-        {!radar.state ? null : wanted === "saved" ? "Bookmark a lead to keep it here until you're ready to apply." : all.length ? "Loosen the filters above." : "Scan again later, or add more company boards under Sources."}
+        {!radar.state ? null : wanted === "saved" ? "Bookmark a lead to keep it here until you're ready to apply." : all.length ? "Loosen the filters above." : pool === "phd" ? "Scan again later, or add university job feeds under Sources." : "Scan again later, or add more company boards under Sources."}
       </Empty>}
     {leads.length > 0 && <p className="shortcuts inline"><Kbd>J</Kbd><Kbd>K</Kbd> move · <Kbd>A</Kbd> applied · <Kbd>S</Kbd> save · <Kbd>D</Kbd> dismiss · <Kbd>O</Kbd> open posting</p>}
   </>;

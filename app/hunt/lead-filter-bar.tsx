@@ -2,11 +2,12 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { EMPTY_FILTERS, filterLeads, groupOf, type LeadFilters, ROLE_TYPES, SENIORITY } from "../../lib/lead-filters";
+import { PHD_TOPICS } from "../../lib/phd";
 import type { JobLead } from "../../lib/types";
 import { Flag, Icon, type IconName } from "./ui";
 
 type Option = { value: string; label: string; icon?: ReactNode };
-type Facet = { key: "group" | "company" | "country" | "role" | "seniority" | "workMode" | "posted"; icon: IconName; name: string; options: Option[]; searchable?: boolean };
+type Facet = { key: "group" | "company" | "country" | "role" | "seniority" | "workMode" | "posted" | "topic"; icon: IconName; name: string; options: Option[]; searchable?: boolean };
 
 const WORK_MODES: Option[] = [{ value: "remote", label: "Remote" }, { value: "hybrid", label: "Hybrid" }, { value: "onsite", label: "On-site" }];
 const POSTED: Option[] = [{ value: "1", label: "24 hours" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }];
@@ -62,30 +63,38 @@ function FacetPill({ facet, filters, all, onChange }: { facet: Facet; filters: L
   </div>;
 }
 
-function IconToggle({ on, icon, label, onClick }: { on: boolean; icon: IconName; label: string; onClick: () => void }) {
-  return <button type="button" className={`icon-toggle ${on ? "on" : ""}`} aria-pressed={on} title={label} aria-label={label} onClick={onClick}><Icon name={icon} size={15} /><s aria-hidden="true" /></button>;
+function IconToggle({ on, icon, label, onClick, strike = true }: { on: boolean; icon: IconName; label: string; onClick: () => void; strike?: boolean }) {
+  return <button type="button" className={`icon-toggle ${on ? "on" : ""}`} aria-pressed={on} title={label} aria-label={label} onClick={onClick}><Icon name={icon} size={15} />{strike && <s aria-hidden="true" />}</button>;
 }
 
-export function LeadFilterBar({ all, shown, filters, onChange }: { all: JobLead[]; shown: number; filters: LeadFilters; onChange: (patch: Partial<LeadFilters>) => void }) {
+export function LeadFilterBar({ all, shown, filters, onChange, kind = "jobs" }: { all: JobLead[]; shown: number; filters: LeadFilters; onChange: (patch: Partial<LeadFilters>) => void; kind?: "jobs" | "phd" }) {
   const facets = useMemo<Facet[]>(() => {
     const distinct = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    return [
+    const shared: Facet[] = [
       { key: "group", icon: "building", name: "Type", options: distinct(all.map(groupOf)).map((group) => ({ value: group, label: group })) },
-      { key: "company", icon: "briefcase", name: "Company", searchable: true, options: distinct(all.filter((lead) => !filters.group || groupOf(lead) === filters.group).map((lead) => lead.company)).map((company) => ({ value: company, label: company })) },
+      { key: "company", icon: "briefcase", name: kind === "phd" ? "Institution" : "Company", searchable: true, options: distinct(all.filter((lead) => !filters.group || groupOf(lead) === filters.group).map((lead) => lead.company)).map((company) => ({ value: company, label: company })) },
       { key: "country", icon: "globe", name: "Country", options: distinct(all.map((lead) => lead.country)).map((country) => ({ value: country, label: country, icon: <Flag country={country} /> })) },
+    ];
+    if (kind === "phd") return [...shared,
+      { key: "topic", icon: "sparkle", name: "Topic", options: PHD_TOPICS.map((topic) => ({ value: topic, label: topic })) },
+      { key: "posted", icon: "clock", name: "Posted", options: POSTED },
+    ];
+    return [...shared,
       { key: "role", icon: "zap", name: "Role", options: ROLE_TYPES.map((role) => ({ value: role.id, label: role.label })) },
       { key: "seniority", icon: "layers", name: "Level", options: SENIORITY.map((level) => ({ value: level.id, label: level.label })) },
       { key: "workMode", icon: "home", name: "Mode", options: WORK_MODES },
       { key: "posted", icon: "clock", name: "Posted", options: POSTED },
     ];
-  }, [all, filters.group]);
-  const active = Boolean(facets.some((facet) => filters[facet.key]) || filters.hideLanguage || filters.hideNoVisa || filters.query || filters.minFit);
+  }, [all, filters.group, kind]);
+  const active = Boolean(facets.some((facet) => filters[facet.key]) || filters.hideLanguage || filters.hideNoVisa || filters.fundedOnly || filters.query || filters.minFit);
 
   return <div className="filter-bar">
     {facets.map((facet) => <FacetPill key={facet.key} facet={facet} filters={filters} all={all} onChange={onChange} />)}
     <span className="filter-divider" aria-hidden="true" />
     <IconToggle on={filters.hideLanguage} icon="language" label={filters.hideLanguage ? "Showing only roles without a German/Dutch requirement" : "Hide roles that require German or Dutch"} onClick={() => onChange({ hideLanguage: !filters.hideLanguage })} />
-    <IconToggle on={filters.hideNoVisa} icon="plane" label={filters.hideNoVisa ? "Hiding roles that say no visa sponsorship" : "Hide roles that say no visa sponsorship"} onClick={() => onChange({ hideNoVisa: !filters.hideNoVisa })} />
+    {kind === "phd"
+      ? <IconToggle on={filters.fundedOnly} icon="star" label={filters.fundedOnly ? "Showing only positions that mention funding or a salary" : "Show only funded positions (salary, stipend or scholarship mentioned)"} onClick={() => onChange({ fundedOnly: !filters.fundedOnly })} strike={false} />
+      : <IconToggle on={filters.hideNoVisa} icon="plane" label={filters.hideNoVisa ? "Hiding roles that say no visa sponsorship" : "Hide roles that say no visa sponsorship"} onClick={() => onChange({ hideNoVisa: !filters.hideNoVisa })} />}
     <span className="filter-count" title={`${shown} of ${all.length} leads shown`}><b>{shown}</b>/{all.length}</span>
     {active && <button type="button" className="icon-btn tiny" title="Clear all filters" aria-label="Clear all filters" onClick={() => onChange({ ...EMPTY_FILTERS, sort: filters.sort })}><Icon name="undo" size={14} /></button>}
   </div>;
