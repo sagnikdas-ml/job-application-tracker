@@ -10,8 +10,8 @@ import { api } from "./store";
 import { Avatar, Empty, Flag, Icon, Kbd, Segmented, useHotkeys } from "./ui";
 
 type Tab = "new" | "saved" | "companies" | "sources";
-const COUNTRY_CHOICES = ["Germany", "Netherlands", "Ireland", "Austria", "Switzerland", "Belgium", "Luxembourg", "Denmark", "Sweden", "Finland", "France", "Spain", "Portugal", "Poland", "Czechia", "United Kingdom"];
-const PROVIDER_LABEL: Record<string, string> = { ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU", personio: "Personio", recruitee: "Recruitee", smartrecruiters: "SmartRecruiters", workable: "Workable", teamtailor: "Teamtailor", arbeitnow: "Arbeitnow" };
+const COUNTRY_CHOICES = ["Europe", "Germany", "Netherlands", "Ireland", "Austria", "Switzerland", "Belgium", "Luxembourg", "Denmark", "Sweden", "Finland", "France", "Spain", "Portugal", "Poland", "Czechia", "United Kingdom"];
+const PROVIDER_LABEL: Record<string, string> = { ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU", personio: "Personio", recruitee: "Recruitee", smartrecruiters: "SmartRecruiters", workable: "Workable", teamtailor: "Teamtailor", workday: "Workday", successfactors: "SAP SuccessFactors", eightfold: "Eightfold", amazon: "Amazon Jobs", arbeitnow: "Arbeitnow" };
 const BLOCKING_LANGUAGE = /German required|Dutch required/;
 
 function Leads({ state: wanted }: { state: "new" | "saved" }) {
@@ -156,9 +156,12 @@ function Sources() {
   const failing = state.boards.filter((board) => board.lastError).length;
   return <div className="sources">
     <section className="card">
-      <div className="card-head"><div><h2>Company job boards <span className="count">{state.boards.length}</span></h2><p>Every enabled board is checked on each scan. Paste a careers link from Ashby, Greenhouse, Lever, Personio, Recruitee, SmartRecruiters, Workable or Teamtailor.{failing ? ` ${pluralize(failing, "board")} failed last time.` : ""}</p></div>
-        {state.suggested > state.boards.length && <button type="button" className="btn sm" onClick={() => void radar.act({ action: "seedSuggested" }, "Suggested boards added")}>Add suggested</button>}
+      <div className="card-head"><div><h2>Company job boards <span className="count">{state.boards.length}</span></h2><p>Every enabled board is checked on each scan. Paste a careers link from Ashby, Greenhouse, Lever, Personio, Recruitee, SmartRecruiters, Workable, Teamtailor, Workday, SAP SuccessFactors or Eightfold. Big employers are searched with your keywords.{failing ? ` ${pluralize(failing, "board")} failed last time.` : ""}</p></div>
       </div>
+      {state.suggested.some((entry) => entry.missing.length > 0) && <div className="suggested-groups">
+        <span>Add a ready-made list:</span>
+        {state.suggested.filter((entry) => entry.missing.length > 0).map((entry) => <button key={entry.group} type="button" className="btn sm" title={entry.missing.join(", ")} onClick={() => void radar.act({ action: "seedSuggested", group: entry.group }, `${entry.group} added — they'll be in the next scan`)}>+ {entry.group} <span className="count">{entry.missing.length}</span></button>)}
+      </div>}
       <form className="inline-form" onSubmit={addBoard}>
         <input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://jobs.ashbyhq.com/company" required aria-label="Careers page link" />
         <input value={company} onChange={(event) => setCompany(event.target.value)} placeholder="Company name (optional)" aria-label="Company name" />
@@ -174,13 +177,13 @@ function Sources() {
     <section className="card">
       <div className="card-head"><div><h2>What counts as a lead</h2><p>Leads outside these countries, or below the fit score, are skipped.</p></div></div>
       <form className="filters-form" onSubmit={saveFilters}>
-        <div className="field"><span>Countries</span><div className="check-chips">{COUNTRY_CHOICES.map((name) => <label key={name}><input type="checkbox" name="countries" value={name} defaultChecked={state.settings.countries.includes(name)} /><span><Flag country={name} />{name}</span></label>)}</div></div>
+        <div className="field"><span>Countries</span><div className="check-chips">{COUNTRY_CHOICES.map((name) => <label key={name}><input type="checkbox" name="countries" value={name} defaultChecked={state.settings.countries.includes(name)} /><span>{name === "Europe" ? "Anywhere in Europe" : <><Flag country={name} />{name}</>}</span></label>)}</div></div>
         <div className="grid-2">
           <label className="field"><span>Minimum fit score</span><input type="number" name="minScore" min={0} max={100} defaultValue={state.settings.minScore} /></label>
           <div className="field"><span>Also include</span><label className="toggle"><input type="checkbox" name="remoteEurope" defaultChecked={state.settings.remoteEurope} />Remote roles open to Europe</label><label className="toggle"><input type="checkbox" name="publicFeeds" defaultChecked={state.settings.publicFeeds} />The Arbeitnow job feed</label></div>
         </div>
         <label className="field"><span>Skip titles containing</span><input name="excludeTitle" defaultValue={state.settings.excludeTitle.join(", ")} /></label>
-        <label className="field"><span>Feed keywords</span><input name="keywords" defaultValue={state.settings.keywords.join(", ")} /></label>
+        <label className="field"><span>Search keywords (used to search big employers like SAP, Siemens and Amazon)</span><input name="keywords" defaultValue={state.settings.keywords.join(", ")} /></label>
         <div className="row-actions"><button type="submit" className="btn primary">Save filters</button></div>
       </form>
     </section>

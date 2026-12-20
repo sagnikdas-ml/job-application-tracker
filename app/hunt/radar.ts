@@ -7,7 +7,7 @@ import { api, type Notify } from "./store";
 
 export type RadarSettings = { keywords: string[]; excludeTitle: string[]; countries: string[]; remoteEurope: boolean; publicFeeds: boolean; minScore: number };
 export type ScanReport = { boardsScanned: number; feedsScanned: number; matched: number; newLeads: number; errors: { source: string; error: string }[]; at?: string; trigger?: string };
-export type RadarState = { leads: JobLead[]; boards: JobBoard[]; settings: RadarSettings; lastScan: ScanReport | null; suggested: number; report?: ScanReport };
+export type RadarState = { leads: JobLead[]; boards: JobBoard[]; settings: RadarSettings; lastScan: ScanReport | null; suggested: { group: string; total: number; missing: string[] }[]; report?: ScanReport };
 
 const SCAN_EVERY_MS = 20 * 3_600_000;
 
