@@ -22,6 +22,11 @@ async function state(db: Parameters<typeof listBoards>[0]) {
     const oldDefault = current.countries.length === 1 && current.countries[0] === "Europe";
     settings = await setSettings(db, { phdFundedCountries: true, ...(oldDefault ? { phd: { ...current, countries: FUNDED_PHD_COUNTRIES } } : {}) });
   }
+  // PhDFinder carries many DAAD adverts, which DAAD itself refuses to automated requests (Dec 2026).
+  if (!settings.phdFinderAdded) {
+    await upsertBoard(db, { company: "PhDFinder (many DAAD adverts)", provider: "feed", slug: "https://phdfinder.com/feed/" });
+    settings = await setSettings(db, { phdFinderAdded: true });
+  }
   // The funding news feeds are added once too.
   if (!settings.fundingFeedsAdded) {
     for (const feed of SUGGESTED_FUNDING_FEEDS) await upsertBoard(db, { company: feed.name, provider: FUNDING_PROVIDER, slug: feed.url });
