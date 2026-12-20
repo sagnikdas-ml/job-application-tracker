@@ -11,13 +11,15 @@ export type LeadFilters = {
   seniority: string;
   workMode: string;
   posted: string;
+  topic: string;
   minFit: number;
   hideLanguage: boolean;
   hideNoVisa: boolean;
+  fundedOnly: boolean;
   sort: "fit" | "newest";
 };
 
-export const EMPTY_FILTERS: LeadFilters = { query: "", group: "", company: "", country: "", role: "", seniority: "", workMode: "", posted: "", minFit: 0, hideLanguage: false, hideNoVisa: false, sort: "fit" };
+export const EMPTY_FILTERS: LeadFilters = { query: "", group: "", company: "", country: "", role: "", seniority: "", workMode: "", posted: "", topic: "", minFit: 0, hideLanguage: false, hideNoVisa: false, fundedOnly: false, sort: "fit" };
 
 export const ROLE_TYPES: { id: string; label: string; pattern: RegExp }[] = [
   { id: "ai", label: "AI / LLM engineering", pattern: /\b(?:ai|a\.i\.|llm|genai|generative|gen ai|agent(?:ic|s)?|nlp|rag|prompt|applied scientist|research (?:engineer|scientist))\b/i },
@@ -49,8 +51,9 @@ export function workModeOf(lead: Pick<JobLead, "location" | "country" | "title">
 }
 
 const GROUP_BY_BOARD = new Map(SUGGESTED_BOARDS.map((board) => [`${board.provider}:${board.slug}`.toLowerCase(), board.group as string]));
-/** Lead ids are "<provider>:<board slug>:<job id>"; feed leads use "<provider>:feed:<id>". */
+/** Lead ids are "<provider>:<board slug>:<job id>"; feed leads use "<provider>:feed:<id>"; PhD leads add a "phd:" prefix. */
 export function groupOf(lead: Pick<JobLead, "id" | "provider">) {
+  if (lead.id.startsWith("phd:")) return lead.provider === "feed" ? "University feeds" : lead.provider === "arbeitnow" ? "Job feeds" : "Industry PhDs";
   if (lead.id.split(":")[1] === "feed") return "Job feeds";
   for (const [key, group] of GROUP_BY_BOARD) if (lead.id.toLowerCase().startsWith(`${key}:`)) return group;
   return "Boards you added";
@@ -70,9 +73,11 @@ export function filterLeads(leads: JobLead[], filters: LeadFilters, now = Date.n
     if (filters.seniority && seniorityOf(lead.title) !== filters.seniority) return false;
     if (filters.workMode && workModeOf(lead) !== filters.workMode) return false;
     if (maxAge) { const time = Date.parse(lead.postedAt || lead.firstSeenAt); if (!Number.isFinite(time) || now - time > maxAge) return false; }
+    if (filters.topic && !lead.snippet.split(" — ")[0].split(", ").includes(filters.topic)) return false;
     if (lead.fitScore < filters.minFit) return false;
     if (filters.hideLanguage && /German required|Dutch required/.test(lead.languageSignal)) return false;
     if (filters.hideNoVisa && lead.visaSignal === "No sponsorship") return false;
+    if (filters.fundedOnly && lead.visaSignal !== "Funded") return false;
     return true;
   }).sort(filters.sort === "newest"
     ? (a, b) => (b.postedAt || b.firstSeenAt).localeCompare(a.postedAt || a.firstSeenAt) || b.fitScore - a.fitScore

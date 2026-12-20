@@ -6,7 +6,7 @@ import type { Draft } from "./add-sheet";
 import type { Radar } from "./radar";
 import type { Hunt, Notify } from "./store";
 
-export type Space = "focus" | "pipeline" | "discover" | "progress" | "settings";
+export type Space = "focus" | "pipeline" | "discover" | "phd" | "progress" | "settings";
 export type Route = { space: Space; sub: string };
 
 export type Workspace = {
