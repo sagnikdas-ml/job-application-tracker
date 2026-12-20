@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzePhd, DAAD_PHD_FEED, findDeadline, isPhdPosition, phdSettings, scorePhd, SUGGESTED_PHD_FEEDS } from "../lib/phd.ts";
-import { fetchBoard, parseBoard, parseFeed } from "../lib/job-sources.ts";
+import { fetchBoard, parseBoard, parseDaadImport, parseFeed } from "../lib/job-sources.ts";
 import { runScan } from "../lib/scan-run.ts";
 
 test("PhD detection", () => {
@@ -126,4 +126,15 @@ test("DAAD: when the RSS feed fails, offers are read from the PhDGermany search 
   const leads = scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phdSettings({}));
   assert.equal(leads.length, 2);
   await assert.rejects(fetchBoard("feed", DAAD_PHD_FEED.url, "DAAD", async () => { throw new Error("HTTP 503"); }), /DAAD feed: HTTP 503; search page: HTTP 503/);
+});
+
+test("DAAD bookmarklet import: an offer page and a results page", () => {
+  const detailUrl = "https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/detail/technical-university-of-munich-10600/?phd-id=10600";
+  const detail = `<html><head><title>PhDGermany: x</title></head><body><main><h1>PhD Position in Multilingual Large Language Models</h1><dl><dt>Location</dt><dd>Munich</dd></dl><p>Salary TV-L E13. NLP, LLM alignment. Application deadline: 31.01.2099</p>
+<a href="/en/studying-in-germany/phd-studies-research/phd-germany/detail/university-of-bonn-10601/?phd-id=10601">Doctoral Researcher in Speech Recognition</a></main></body></html>`;
+  const jobs = parseDaadImport(detailUrl, detail);
+  assert.deepEqual(jobs.map((job) => [job.externalId, job.company, job.title]), [["10600", "Technical University of Munich", "PhD Position in Multilingual Large Language Models"], ["10601", "University of Bonn", "Doctoral Researcher in Speech Recognition"]]);
+  assert.equal(jobs[0].location, "Munich");
+  const leads = scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phdSettings({}));
+  assert.ok(leads.some((lead) => lead.id === `phd:feed:${DAAD_PHD_FEED.url}:10600` && /Deadline 2099-01-31/.test(lead.snippet)));
 });

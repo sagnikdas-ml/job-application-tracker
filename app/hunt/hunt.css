@@ -819,3 +819,11 @@ button.vital:hover { border-color: var(--line-strong); transform: translateY(-1p
 .startup-contact .chip.action { cursor: pointer; border-style: dashed; color: var(--ink-3); }
 .startup-contact .chip.action:hover:not(:disabled) { color: var(--accent-ink, var(--accent)); border-color: var(--accent); }
 .startup-contact .muted { font-size: 12.5px; }
+
+/* ---------- DAAD bookmarklet ---------- */
+.daad-import { display: flex; align-items: center; gap: 16px; padding: 12px 14px; margin: 4px 0 14px; border: 1px dashed var(--line-strong); border-radius: 12px; background: var(--surface-2); }
+.daad-import > div { display: grid; gap: 3px; flex: 1; font-size: 13px; color: var(--ink-3); }
+.daad-import b { color: var(--ink); font-size: 14px; }
+.daad-import a:not(.btn) { text-decoration: underline; }
+.bookmarklet { cursor: grab; white-space: nowrap; }
+.import-card { max-width: 720px; }

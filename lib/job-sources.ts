@@ -501,6 +501,27 @@ export function parseDaadPage(html: string): RawJob[] {
   return [...jobs.values()];
 }
 
+/** One DAAD offer page (…/phd-germany/detail/<institution>-<id>/?phd-id=<id>): its heading is the title, its text the description. */
+export function parseDaadDetail(url: string, html: string): RawJob | null {
+  const match = url.match(/\/phd-germany\/detail\/([a-z0-9-]+?)-(\d+)\/?/i) || url.match(/[?&]phd-id=(\d+)/i);
+  if (!match) return null;
+  const id = match[2] || match[1];
+  const institution = match[2] ? titleCaseSlug(match[1]) : "";
+  const main = html.match(/<main[\s>][\s\S]*?<\/main>/i)?.[0] || html;
+  const title = htmlToText(main.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/^PhDGermany:\s*/i, "").replace(/\s*[-|–]\s*DAAD.*$/i, "").trim();
+  if (!title) return null;
+  const text = htmlToText(main).slice(0, 6000);
+  const town = text.match(/\b(?:Location|Town|City|Ort|Stadt)\s*:?\s*\n?\s*([A-ZÄÖÜ][\wäöüß .-]{2,40})/)?.[1]?.trim() || "";
+  return { externalId: id, company: institution || "DAAD", title, location: town || "Germany", country: "Germany", url: url.split("#")[0], postedAt: "", description: text };
+}
+
+/** Positions from a DAAD page sent by the browser bookmarklet: a search-results page or one offer's page. */
+export function parseDaadImport(url: string, html: string): RawJob[] {
+  const one = /\/phd-germany\/detail\/|[?&]phd-id=/i.test(url) ? parseDaadDetail(url, html) : null;
+  const list = parseDaadPage(html).filter((job) => job.externalId !== one?.externalId);
+  return one ? [one, ...list] : list;
+}
+
 /** DAAD's RSS feed first; when it fails or is empty (503 since Dec 2026), the offers listed on the PhDGermany search page. */
 async function fetchDaad(feedUrl: string, company: string, fetcher: Fetcher): Promise<RawJob[]> {
   let feedError = "";
