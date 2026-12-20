@@ -6,8 +6,8 @@ import { EUROPE, type RawJob } from "./job-sources.ts";
  * PhD leads share the job_leads table; their ids start with "phd:" so the two lists never mix.
  */
 
-export type PhdSettings = { enabled: boolean; countries: string[]; minScore: number; searchTerms: string[]; industry: boolean };
-export const DEFAULT_PHD_SETTINGS: PhdSettings = { enabled: true, countries: ["Europe"], minScore: 35, searchTerms: ["PhD", "Doktorand"], industry: true };
+export type PhdSettings = { enabled: boolean; countries: string[]; minScore: number; searchTerms: string[]; industry: boolean; fundedOnly: boolean };
+export const DEFAULT_PHD_SETTINGS: PhdSettings = { enabled: true, countries: ["Europe"], minScore: 35, searchTerms: ["PhD", "Doktorand"], industry: true, fundedOnly: true };
 
 export function phdSettings(stored: unknown): PhdSettings {
   const value = stored && typeof stored === "object" ? stored as Partial<PhdSettings> : {};
@@ -18,6 +18,7 @@ export function phdSettings(stored: unknown): PhdSettings {
     minScore: Number.isFinite(Number(value.minScore)) ? Math.max(0, Math.min(100, Number(value.minScore))) : DEFAULT_PHD_SETTINGS.minScore,
     searchTerms: list(value.searchTerms, DEFAULT_PHD_SETTINGS.searchTerms).slice(0, 3),
     industry: typeof value.industry === "boolean" ? value.industry : DEFAULT_PHD_SETTINGS.industry,
+    fundedOnly: typeof value.fundedOnly === "boolean" ? value.fundedOnly : DEFAULT_PHD_SETTINGS.fundedOnly,
   };
 }
 
@@ -54,7 +55,11 @@ const TOPICS: { label: string; weight: number; pattern: RegExp }[] = [
 ];
 /** Topic names, for the PhD section's Topic filter. */
 export const PHD_TOPICS = TOPICS.map((topic) => topic.label);
-const FUNDED = /\b(?:fully[- ]funded|funded (?:position|phd|studentship)|stipend|scholarship|studentship|tv-?l|tv-?öd|e ?13|salary|gehalt|vergütung|employment contract|paid position|cdd|full[- ]time position)\b/i;
+const FUNDED = /\b(?:fully[- ]funded|funded (?:position|phd|studentship|doctoral)|funding (?:is )?(?:available|provided)|stipends?|scholarships?|studentships?|bursary|fellowships?|tuition fees? (?:are |will be )?(?:covered|paid|waived)|tv-?l|tv-?öd|tv entgo|e ?13|eg ?13|entgeltgruppe|pay (?:group|grade|scale)|remuneration|salary|gehalt|vergütung|bezahlung|employment contract|paid position|cdd|full[- ]time position|marie (?:skłodowska-)?curie|msca)\b/i;
+// No funding: the candidate pays or brings their own money.
+const UNFUNDED = /\b(?:self[- ]funded|unfunded|not funded|no funding|without funding|own funding|bring (?:their|your) own funding|must (?:secure|obtain) (?:their|your) own funding|fees? apply|tuition fees? (?:of|are) (?:£|€|\$)|competition[- ]funded)\b/i;
+// A university research post (wissenschaftliche Mitarbeiterin, research associate) is a paid contract even when the ad names no pay grade.
+const PAID_POST = /\b(?:wissenschaftliche\S* mitarbeiter\S*|research (?:assistant|associate)|doktorand\S*stelle|promotionsstelle|early[- ]stage researchers?)\b/i;
 
 const MONTHS: Record<string, number> = { jan: 0, january: 0, januar: 0, feb: 1, february: 1, februar: 1, mar: 2, march: 2, märz: 2, apr: 3, april: 3, may: 4, mai: 4, jun: 5, june: 5, juni: 5, jul: 6, july: 6, juli: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, okt: 9, oktober: 9, nov: 10, november: 10, dec: 11, december: 11, dez: 11, dezember: 11 };
 /** Reads an application deadline such as "Closing date: 15 January 2027" or "Bewerbungsfrist: 15.01.2027". */
@@ -77,7 +82,7 @@ export function analyzePhd(title: string, text: string): PhdAnalysis {
   const topics = TOPICS.filter((topic) => topic.pattern.test(all));
   // Topics named in the title count double: they are what the position is about.
   const topicScore = Math.min(60, topics.reduce((sum, topic) => sum + topic.weight * (topic.pattern.test(title) ? 2 : 1), 0));
-  const funded = FUNDED.test(all);
+  const funded = !UNFUNDED.test(all) && (FUNDED.test(all) || PAID_POST.test(title));
   const german = detectGerman(all);
   const language = german.language === "German required" ? "German required" : "";
   let score = 25 + topicScore + (funded ? 10 : 0) - (language ? 15 : 0);
@@ -88,14 +93,17 @@ export function analyzePhd(title: string, text: string): PhdAnalysis {
 /** Turns raw postings into PhD leads (ids "phd:…"), keeping open positions in the chosen countries above the minimum score. */
 export function scorePhd(jobs: RawJob[], provider: string, source: string, settings: PhdSettings, now = Date.now()) {
   const countries = new Set(settings.countries);
+  // Feeds that list only doctoral positions (DAAD PhDGermany) keep every item, not only those titled "PhD".
+  const allPhd = provider === "feed" && isPhdOnlyFeed(source);
   const out = [];
   for (const job of jobs) {
-    if (!isPhdPosition(job.title, job.description)) continue;
+    if (allPhd ? NOT_PHD.test(job.title) : !isPhdPosition(job.title, job.description)) continue;
     const inCountry = countries.has(job.country) || (countries.has("Europe") && (EUROPE.has(job.country) || !job.country));
     if (!inCountry) continue;
     const analysis = analyzePhd(job.title, job.description);
     if (analysis.deadline && Date.parse(analysis.deadline) + 86_400_000 < now) continue;
     if (analysis.score < settings.minScore) continue;
+    if (settings.fundedOnly && !analysis.funded) continue;
     const flags = [analysis.funded ? "Funded" : "", analysis.deadline ? `Deadline ${analysis.deadline}` : ""].filter(Boolean);
     out.push({
       id: `phd:${provider}:${source}:${job.externalId}`.slice(0, 300), provider, company: job.company || source, title: job.title, location: job.location, country: job.country,
@@ -106,8 +114,15 @@ export function scorePhd(jobs: RawJob[], provider: string, source: string, setti
   return out;
 }
 
-/** University job feeds found to publish RSS (UK universities post PhD studentships next to staff jobs). Add more in the PhD section. */
+/** Feeds that publish only doctoral positions. */
+export const isPhdOnlyFeed = (url: string) => /\/\/api\.daad\.de\/api\/feeds\/rss\/[a-z]{2}\/phd\.xml/i.test(url);
+
+/** DAAD's PhDGermany database comes first: it lists doctoral positions across Germany, most with a pay grade and deadline. */
+export const DAAD_PHD_FEED = { name: "DAAD PhDGermany", url: "https://api.daad.de/api/feeds/rss/en/phd.xml" };
+
+/** PhD sources, DAAD first, then UK university job feeds (they post PhD studentships next to staff jobs). Add more in the PhD section. */
 export const SUGGESTED_PHD_FEEDS: { name: string; url: string }[] = [
+  DAAD_PHD_FEED,
   { name: "University of Leeds", url: "https://jobs.leeds.ac.uk/RSS/rss.aspx" },
   { name: "University of Southampton", url: "https://jobs.soton.ac.uk/RSS" },
   { name: "University of Surrey", url: "https://jobs.surrey.ac.uk/RSS/rss.aspx" },

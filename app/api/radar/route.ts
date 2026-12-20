@@ -1,13 +1,18 @@
 import { handle, json, readJson } from "../../../lib/api";
 import { deleteBoard, getSettings, listBoards, listLeads, markBoardScanned, setLeadState, setSettings, upsertBoard, upsertLeads } from "../../../lib/db";
 import { BOARD_GROUPS, detectBoard, PROVIDERS, SUGGESTED_BOARDS, type Provider } from "../../../lib/job-sources";
-import { isPhdLeadId, phdSettings, SUGGESTED_PHD_FEEDS } from "../../../lib/phd";
+import { DAAD_PHD_FEED, isPhdLeadId, phdSettings, SUGGESTED_PHD_FEEDS } from "../../../lib/phd";
 import { radarSettings, scanRadar } from "../../../lib/radar";
 
 export const dynamic = "force-dynamic";
 
 async function state(db: Parameters<typeof listBoards>[0]) {
-  const settings = await getSettings(db);
+  let settings = await getSettings(db);
+  // DAAD PhDGermany is added once for everyone; removing it afterwards sticks.
+  if (!settings.phdDaadAdded) {
+    await upsertBoard(db, { company: DAAD_PHD_FEED.name, provider: "feed", slug: DAAD_PHD_FEED.url });
+    settings = await setSettings(db, { phdDaadAdded: true });
+  }
   const allBoards = await listBoards(db);
   const boards = allBoards.filter((board) => board.provider !== "feed");
   const have = new Set(allBoards.map((board) => board.id));
@@ -17,10 +22,11 @@ async function state(db: Parameters<typeof listBoards>[0]) {
   });
   const leads = await listLeads(db);
   const phdFeeds = allBoards.filter((board) => board.provider === "feed");
+  const phd = phdSettings(settings.phd);
   return {
     leads: leads.filter((lead) => !isPhdLeadId(lead.id)), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, suggested,
     // PhD positions: their own leads (ids "phd:…"), feeds and filters, scanned in the same pass as jobs.
-    phdLeads: leads.filter((lead) => isPhdLeadId(lead.id)), phdFeeds, phd: phdSettings(settings.phd),
+    phdLeads: leads.filter((lead) => isPhdLeadId(lead.id) && (!phd.fundedOnly || lead.state !== "new" || lead.visaSignal === "Funded")), phdFeeds, phd,
     phdSuggested: SUGGESTED_PHD_FEEDS.filter((feed) => !have.has(`feed:${feed.url}`.toLowerCase())).length,
   };
 }
