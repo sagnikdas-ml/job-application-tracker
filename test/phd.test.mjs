@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzePhd, DAAD_PHD_FEED, findDeadline, isPhdPosition, phdSettings, scorePhd, SUGGESTED_PHD_FEEDS } from "../lib/phd.ts";
-import { parseBoard, parseFeed } from "../lib/job-sources.ts";
+import { fetchBoard, parseBoard, parseFeed } from "../lib/job-sources.ts";
 import { runScan } from "../lib/scan-run.ts";
 
 test("PhD detection", () => {
@@ -113,4 +113,17 @@ test("Helmholtz XML export: PhD studentships are found with institution, country
   assert.equal(leads.length, 1);
   assert.match(leads[0].title, /\(PhD\)$/);
   assert.match(leads[0].snippet, /Deadline 2099-01-10/);
+});
+
+test("DAAD: when the RSS feed fails, offers are read from the PhDGermany search page", async () => {
+  const page = `<ul><li class="result"><a href="/en/studying-in-germany/phd-studies-research/phd-germany/detail/thws-10546/?phd-id=10546"><h3>PhD Position in Generative Models and Inverse Problems</h3></a><p>Salary TV-L E13. Deadline: 15.01.2099</p></li>
+<li><a href="https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/detail/university-of-hamburg-10547/?phd-id=10547">Research Associate in Multilingual NLP</a></li>
+<li><a href="/en/studying-in-germany/phd-studies-research/phd-germany/detail/thws-10546/?phd-id=10546">More</a></li></ul>`;
+  const fetcher = async (url) => { if (url.includes("api.daad.de")) throw new Error("HTTP 503"); return page; };
+  const jobs = await fetchBoard("feed", DAAD_PHD_FEED.url, "DAAD PhDGermany", fetcher);
+  assert.deepEqual(jobs.map((job) => [job.externalId, job.company, job.title]), [["10546", "Thws", "PhD Position in Generative Models and Inverse Problems"], ["10547", "University of Hamburg", "Research Associate in Multilingual NLP"]]);
+  assert.equal(jobs[0].url, "https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/detail/thws-10546/?phd-id=10546");
+  const leads = scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phdSettings({}));
+  assert.equal(leads.length, 2);
+  await assert.rejects(fetchBoard("feed", DAAD_PHD_FEED.url, "DAAD", async () => { throw new Error("HTTP 503"); }), /DAAD feed: HTTP 503; search page: HTTP 503/);
 });

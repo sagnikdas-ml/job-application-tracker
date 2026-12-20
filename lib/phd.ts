@@ -127,6 +127,8 @@ export const DAAD_PHD_FEED = { name: "DAAD PhDGermany", url: "https://api.daad.d
 export const SUGGESTED_PHD_FEEDS: { name: string; url: string }[] = [
   DAAD_PHD_FEED,
   { name: "Max Planck Society", url: "https://www.mpg.de/feeds/jobs.rss" },
+  // PhDFinder republishes PhD adverts (many from DAAD's database) with a link to the original.
+  { name: "PhDFinder (many DAAD adverts)", url: "https://phdfinder.com/feed/" },
   { name: "Helmholtz Association", url: "https://helmholtz.de/en/xml-export-nature" },
   { name: "Nature Careers · PhD positions", url: "https://www.nature.com/naturecareers/jobsrss/?JobType=24" },
   { name: "Nature Careers · PhD in machine learning", url: "https://www.nature.com/naturecareers/jobsrss/?JobType=24&Keywords=machine+learning" },
