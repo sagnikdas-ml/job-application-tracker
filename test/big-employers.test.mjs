@@ -125,3 +125,19 @@ test("cut-off bodies are retried, then large Ashby boards fall back to the compa
 test("Siemens boards use the moved Eightfold host", () => {
   assert.match(searchUrl("eightfold", "jobs.siemens.com|siemens.com", "ai").url, /^https:\/\/siemens\.eightfold\.ai\/api\/apply\/v2\/jobs\?domain=siemens\.com/);
 });
+
+test("Eightfold: rate limits are retried after a pause, and the working search API is reused", async () => {
+  const urls = [];
+  let limited = 1;
+  const fetcher = async (url) => {
+    urls.push(url);
+    if (url.includes("/api/apply/v2/") && url.includes("sort_by")) throw new Error("HTTP 404");
+    if (url.includes("/api/pcsx/")) { if (limited-- > 0) throw new Error("HTTP 429"); return JSON.stringify({ data: { positions: [{ id: 1, name: "ML Engineer", locations: ["Munich, Germany"] }] } }); }
+    throw new Error("HTTP 404");
+  };
+  const pauses = [];
+  const jobs = await searchBoard("eightfold", "x.eightfold.ai|x.com", "X", fetcher, ["ai", "data", "ml"], async (ms) => { pauses.push(ms); });
+  assert.equal(jobs.length, 1);
+  assert.equal(urls.filter((url) => url.includes("sort_by=relevance") && url.includes("/v2/")).length, 1);
+  assert.ok(pauses.includes(2000));
+});
