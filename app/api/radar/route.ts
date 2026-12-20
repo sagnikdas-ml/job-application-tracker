@@ -55,7 +55,7 @@ export async function POST(request: Request) {
         const report = body.report && typeof body.report === "object" ? body.report as Record<string, unknown> : {};
         const count = (key: string) => Math.max(0, Math.round(Number(report[key]) || 0));
         const errors = (Array.isArray(report.errors) ? report.errors : []).slice(0, 60).map((entry) => ({ source: String((entry as Record<string, unknown>)?.source || "").slice(0, 120), error: String((entry as Record<string, unknown>)?.error || "").slice(0, 300) }));
-        const saved = { boardsScanned: count("boardsScanned"), feedsScanned: count("feedsScanned"), matched: count("matched"), newLeads: count("newLeads"), errors, at: new Date().toISOString(), trigger: body.trigger === "auto" ? "auto" : "manual" };
+        const saved = { boardsScanned: count("boardsScanned"), feedsScanned: count("feedsScanned"), matched: count("matched"), newLeads: count("newLeads"), errors, at: new Date().toISOString(), trigger: body.trigger === "auto" || body.trigger === "scheduled" ? body.trigger : "manual" };
         await setSettings(db, { radarLastScan: saved });
         return json({ ...(await state(db)), report: saved });
       }
