@@ -1,4 +1,5 @@
 import { fetchArbeitnow, fetchBoard, type Fetcher, type Provider, type RawJob } from "./job-sources.ts";
+import { fundingSettings, lookupStartup, parseFundingFeed, fundingDetails, type FundingRound } from "./funding.ts";
 import { isPhdPosition, phdSettings, scorePhd } from "./phd.ts";
 import { radarSettings, scoreJobs } from "./radar.ts";
 
@@ -21,14 +22,19 @@ async function pool<T>(items: T[], size: number, worker: (item: T) => Promise<vo
  * Runs in the browser (fetching through the Worker relay) and in the daily GitHub Actions job (fetching directly):
  * the Worker itself only stores results, so scans never hit its CPU limit.
  */
-/** "all" scans everything (Discover, the daily scan); "phd" only the PhD feeds, for the PhD page's own Scan button. */
-export type ScanScope = "all" | "phd";
+/** "all" scans everything (Discover, the daily scan); "phd" and "funding" only their own sources, for those pages' Scan buttons. */
+export type ScanScope = "all" | "phd" | "funding";
+type RadarInput = { boards: Board[]; settings: unknown; phdFeeds?: Board[]; phd?: unknown; fundingFeeds?: Board[]; funding?: unknown; fundingContacts?: Record<string, unknown> };
+/** Startups looked up (job board, website, emails) per scan, newest rounds first. Each lookup is a dozen small requests. */
+const LOOKUPS_PER_SCAN = 6;
 
-export async function runScan(radar: { boards: Board[]; settings: unknown; phdFeeds?: Board[]; phd?: unknown }, fetcher: Fetcher, post: RadarPost, onProgress?: (done: number, total: number) => void, scope: ScanScope = "all"): Promise<ScanReport> {
+export async function runScan(radar: RadarInput, fetcher: Fetcher, post: RadarPost, onProgress?: (done: number, total: number) => void, scope: ScanScope = "all"): Promise<ScanReport> {
   const settings = radarSettings(radar.settings);
   const phd = phdSettings(radar.phd);
+  const funding = fundingSettings(radar.funding);
   const phdFeeds = radar.phdFeeds || [];
-  const boards = (scope === "phd" ? phdFeeds : [...radar.boards, ...(phd.enabled ? phdFeeds : [])]).filter((board) => board.enabled).sort((a, b) => a.lastScannedAt.localeCompare(b.lastScannedAt));
+  const fundingFeeds = (scope === "funding" || (scope === "all" && funding.enabled) ? radar.fundingFeeds || [] : []).filter((board) => board.enabled);
+  const boards = (scope === "phd" ? phdFeeds : scope === "funding" ? [] : [...radar.boards, ...(phd.enabled ? phdFeeds : [])]).filter((board) => board.enabled).sort((a, b) => a.lastScannedAt.localeCompare(b.lastScannedAt));
   // Big employers are searched by keyword: add the PhD terms so industrial PhD roles (Bosch, BMW, SAP…) turn up too.
   const terms = [...settings.keywords.slice(0, 6), ...(phd.enabled && phd.industry ? phd.searchTerms : [])];
   /** Every posting is either a PhD position (scored against the research profile) or a job (scored as before). */
@@ -41,7 +47,7 @@ export async function runScan(radar: { boards: Board[]; settings: unknown; phdFe
     { name: "Arbeitnow", provider: "arbeitnow", source: "feed", run: () => fetchArbeitnow(2, fetcher) },
   ] : [];
   const report: ScanReport = { boardsScanned: 0, feedsScanned: 0, matched: 0, newLeads: 0, errors: [] };
-  const total = boards.length + feeds.length;
+  const total = boards.length + feeds.length + fundingFeeds.length;
   let done = 0;
   const tick = () => { done += 1; onProgress?.(done, total); };
 
@@ -71,5 +77,28 @@ export async function runScan(radar: { boards: Board[]; settings: unknown; phdFe
     try { report.newLeads += (await post<{ newLeads: number }>({ action: "saveBoardScan", leads: chunk })).newLeads; report.matched += chunk.length; }
     catch (cause) { report.errors.push({ source: "Feeds (saving)", error: message(cause) }); }
   }
+
+  // Funding news: German startups that just raised money. The same company can appear in several feeds: keep the newest.
+  const rounds = new Map<string, FundingRound>();
+  await pool(fundingFeeds, 3, async (feed) => {
+    let error = "";
+    try { parseFundingFeed(feed.slug, feed.company, await fetcher(feed.slug), funding).forEach((round) => { const known = rounds.get(round.id); if (!known || known.postedAt < round.postedAt) rounds.set(round.id, round); }); report.feedsScanned += 1; }
+    catch (cause) { error = message(cause); report.errors.push({ source: feed.company, error }); }
+    try { await post({ action: "saveBoardScan", boardId: feed.id, leads: [], error }); } catch { /* the rounds are saved below */ }
+    tick();
+  });
+  const found = [...rounds.values()];
+  for (let start = 0; start < found.length; start += 40) {
+    const chunk = found.slice(start, start + 40);
+    try { report.newLeads += (await post<{ newLeads: number }>({ action: "saveBoardScan", leads: chunk })).newLeads; report.matched += chunk.length; }
+    catch (cause) { report.errors.push({ source: "Funding (saving)", error: message(cause) }); }
+  }
+  // Look up the newest startups' job boards and contact emails, so the list shows who is hiring without a click.
+  const known = radar.fundingContacts || {};
+  const toLookUp = found.filter((round) => !known[round.id]).sort((a, b) => b.postedAt.localeCompare(a.postedAt)).slice(0, LOOKUPS_PER_SCAN);
+  await pool(toLookUp, 2, async (round) => {
+    try { await post({ action: "saveFundingContact", id: round.id, contact: await lookupStartup(round.company, fundingDetails(round.snippet).website, fetcher) }); }
+    catch (cause) { report.errors.push({ source: `${round.company} (lookup)`, error: message(cause) }); }
+  });
   return report;
 }
