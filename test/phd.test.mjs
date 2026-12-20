@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzePhd, findDeadline, isPhdPosition, phdSettings, scorePhd } from "../lib/phd.ts";
+import { analyzePhd, DAAD_PHD_FEED, findDeadline, isPhdPosition, phdSettings, scorePhd, SUGGESTED_PHD_FEEDS } from "../lib/phd.ts";
 import { parseBoard, parseFeed } from "../lib/job-sources.ts";
 import { runScan } from "../lib/scan-run.ts";
 
@@ -58,4 +58,21 @@ test("one scan fills both lists: PhD roles never show up as jobs", async () => {
   await runScan({ boards, phdFeeds, settings: { minScore: 0 }, phd: {} }, fetcher, post);
   const ids = saved.map((lead) => lead.id).sort();
   assert.deepEqual(ids, ["greenhouse:acme:1", "phd:feed:https://uni.example.de/rss:1", "phd:greenhouse:acme:2"]);
+});
+
+test("DAAD PhDGermany feed: every item counts, institution and deadline are read, unfunded ones are dropped", () => {
+  const body = `<rss version="2.0"><channel><title>PhDGermany Database: New Offers</title>
+<item><guid>10246</guid><title>Deep learning for multilingual language models</title><description><![CDATA[<p>3-year project on LLM alignment and retrieval. Remuneration up to pay group 13 according to TV EntgO Bund.</p>]]></description><company>Helmholtz-Zentrum Hereon</company><location>Hamburg</location><link>https://www.daad.de/x/?phd-id=10246</link><pubDate>Wed, 15 Apr 2026 10:00:00 +0200</pubDate><applicationDeadline>23.04.2099</applicationDeadline></item>
+<item><guid>10250</guid><title>Research Associate in Natural Language Processing</title><description>Teaching 4 hours per week, NLP and LLM research.</description><company>University of Hamburg</company><location>Hamburg</location><link>https://www.daad.de/x/?phd-id=10250</link><pubDate>Wed, 15 Apr 2026 10:00:00 +0200</pubDate><applicationDeadline>14.05.2099</applicationDeadline></item>
+<item><guid>10251</guid><title>Doctoral project on LLM evaluation</title><description>This is a self-funded position on language models.</description><company>Some University</company><location>Berlin</location><link>https://www.daad.de/x/?phd-id=10251</link><pubDate>Wed, 15 Apr 2026 10:00:00 +0200</pubDate></item>
+</channel></rss>`;
+  const jobs = parseFeed(DAAD_PHD_FEED.url, "DAAD PhDGermany", body);
+  assert.equal(jobs[0].company, "Helmholtz-Zentrum Hereon");
+  assert.equal(jobs[0].country, "Germany");
+  assert.match(jobs[0].description, /Application deadline: 23\.04\.2099/);
+  const leads = scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phdSettings({}));
+  assert.deepEqual(leads.map((lead) => lead.company), ["Helmholtz-Zentrum Hereon", "University of Hamburg"]);
+  assert.ok(leads.every((lead) => lead.visaSignal === "Funded"));
+  assert.equal(scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phdSettings({ fundedOnly: false })).length, 3);
+  assert.equal(SUGGESTED_PHD_FEEDS[0].url, DAAD_PHD_FEED.url);
 });

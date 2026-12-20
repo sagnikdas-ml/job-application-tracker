@@ -23,14 +23,14 @@ function Sources() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const split = (value: FormDataEntryValue | null) => String(value || "").split(",").map((part) => part.trim()).filter(Boolean);
-    await radar.act({ action: "savePhdSettings", settings: { enabled: data.get("enabled") === "on", industry: data.get("industry") === "on", countries: data.getAll("countries").map(String), minScore: Number(data.get("minScore")), searchTerms: split(data.get("searchTerms")) } }, "PhD filters saved — they apply from the next scan");
+    await radar.act({ action: "savePhdSettings", settings: { enabled: data.get("enabled") === "on", industry: data.get("industry") === "on", fundedOnly: data.get("fundedOnly") === "on", countries: data.getAll("countries").map(String), minScore: Number(data.get("minScore")), searchTerms: split(data.get("searchTerms")) } }, "PhD filters saved — they apply from the next scan");
   }
   if (!state) return <Empty icon="settings" title="Loading sources…" />;
   const feeds = [...state.phdFeeds].sort((a, b) => Number(Boolean(b.lastError)) - Number(Boolean(a.lastError)) || a.company.localeCompare(b.company));
   return <div className="sources">
     <section className="card">
-      <div className="card-head"><div><h2>University & research feeds <span className="count">{feeds.length}</span></h2><p>Paste an RSS or Atom feed of job openings, such as a university&apos;s vacancies feed or a jobs.ac.uk subject feed. PhD positions are picked out and matched to your research profile. A careers link from a supported job board works too.</p></div>
-        {state.phdSuggested > 0 && <button type="button" className="btn sm" onClick={() => void radar.act({ action: "seedPhdFeeds" }, "University feeds added")}>+ University feeds <span className="count">{state.phdSuggested}</span></button>}
+      <div className="card-head"><div><h2>PhD portals & university feeds <span className="count">{feeds.length}</span></h2><p>DAAD PhDGermany is included. Paste any other RSS or Atom feed of openings, such as a university&apos;s vacancies feed. PhD positions are picked out and matched to your research profile. A careers link from a supported job board works too.</p></div>
+        {state.phdSuggested > 0 && <button type="button" className="btn sm" onClick={() => void radar.act({ action: "seedPhdFeeds" }, "PhD sources added")}>+ PhD sources <span className="count">{state.phdSuggested}</span></button>}
       </div>
       <form className="inline-form" onSubmit={addFeed}>
         <input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://university.example/jobs/rss" required aria-label="Feed address" />
@@ -45,13 +45,14 @@ function Sources() {
       </li>)}</ul> : <p className="muted">No feeds yet. Industry PhDs from your company boards are still found.</p>}
     </section>
     <section className="card">
-      <div className="card-head"><div><h2>What counts as a PhD lead</h2><p>Positions are scored on how well their research topics match your profile: LLMs, NLP, multilingual and low-resource languages, alignment, calibration, retrieval, efficient models. Funding adds points; a German requirement takes some off.</p></div></div>
+      <div className="card-head"><div><h2>What counts as a PhD lead</h2><p>Positions are scored on how well their research topics match your profile: LLMs, NLP, multilingual and low-resource languages, alignment, calibration, retrieval, efficient models. Only funded positions are kept: a pay grade, salary, stipend or studentship, or a paid research post. Self-funded ones are dropped. A German requirement takes points off.</p></div></div>
       <form className="filters-form" onSubmit={save}>
         <div className="field"><span>Countries</span><div className="check-chips">{COUNTRY_CHOICES.map((country) => <label key={country}><input type="checkbox" name="countries" value={country} defaultChecked={state.phd.countries.includes(country)} /><span>{country === "Europe" ? "Anywhere in Europe" : <><Flag country={country} />{country}</>}</span></label>)}</div></div>
         <div className="grid-2">
           <label className="field"><span>Minimum match score</span><input type="number" name="minScore" min={0} max={100} defaultValue={state.phd.minScore} /></label>
           <div className="field"><span>Include</span>
             <label className="toggle"><input type="checkbox" name="enabled" defaultChecked={state.phd.enabled} />Look for PhD positions on every scan</label>
+            <label className="toggle"><input type="checkbox" name="fundedOnly" defaultChecked={state.phd.fundedOnly} />Only funded positions (salary, stipend or scholarship)</label>
             <label className="toggle"><input type="checkbox" name="industry" defaultChecked={state.phd.industry} />Industrial PhDs at your company boards ({pluralize(state.boards.filter((board) => board.enabled).length, "board")})</label>
           </div>
         </div>
@@ -69,7 +70,7 @@ export default function Phd() {
   const minScore = radar.state?.phd.minScore ?? 0;
   return <div className="page discover">
     <header className="page-head row">
-      <div><h1>PhD positions</h1><p className="lede">Doctoral positions from {radar.state ? pluralize(radar.state.phdFeeds.filter((feed) => feed.enabled).length, "university feed") : "university feeds"}, industrial PhDs at your company boards and the Arbeitnow feed, matched to your research profile.</p></div>
+      <div><h1>PhD positions</h1><p className="lede">Doctoral positions from {radar.state ? pluralize(radar.state.phdFeeds.filter((feed) => feed.enabled).length, "PhD source") : "PhD sources"} (DAAD and university feeds), industrial PhDs at your company boards and the Arbeitnow feed, matched to your research profile.</p></div>
     </header>
     <Segmented label="PhD positions" value={tab} onChange={(value) => navigate("phd", value === "new" ? "" : value)} options={[
       { id: "new", label: "New", count: leads.filter((lead) => lead.state === "new" && lead.fitScore >= minScore).length },
