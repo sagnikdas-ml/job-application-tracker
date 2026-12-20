@@ -43,7 +43,7 @@ export function scoreJobs(jobs: RawJob[], provider: string, source: string, sett
   for (const job of jobs) {
     if (exclude?.test(job.title)) continue;
     const locations = job.location.split(";").map((part) => part.trim());
-    const inCountry = countries.has(job.country) || locations.some((part) => [...countries].some((country) => part.toLowerCase().includes(country.toLowerCase())));
+    const inCountry = countries.has(job.country) || (countries.has("Europe") && EUROPE.has(job.country)) || locations.some((part) => [...countries].some((country) => part.toLowerCase().includes(country.toLowerCase())));
     const remoteOk = settings.remoteEurope && (job.country === "Remote (EU)" || (job.remote && (EUROPE.has(job.country) || !job.country)) || /\b(?:remote)\b[^;]*\b(?:eu|europe|emea)\b/i.test(job.location));
     if (!inCountry && !remoteOk) continue;
     const analysis = analyzeJob({ title: job.title, text: job.description, country: job.country });
@@ -80,7 +80,7 @@ export async function scanRadar(db: Db, options: { maxBoards?: number } = {}): P
 
   await pool(boards, 6, async (board) => {
     try {
-      const jobs = await fetchBoard(board.provider as Provider, board.slug, board.company);
+      const jobs = await fetchBoard(board.provider as Provider, board.slug, board.company, undefined, settings.keywords);
       leads.push(...scoreJobs(jobs, board.provider, board.slug, settings));
       await markBoardScanned(db, board.id);
       report.boardsScanned += 1;

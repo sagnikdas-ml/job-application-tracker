@@ -4,8 +4,15 @@
  * fetchers wrap them with timeouts. Everything runs in the Worker, never in the browser.
  */
 
-export type Provider = "ashby" | "greenhouse" | "lever" | "lever-eu" | "personio" | "recruitee" | "smartrecruiters" | "workable" | "teamtailor";
-export const PROVIDERS: Provider[] = ["ashby", "greenhouse", "lever", "lever-eu", "personio", "recruitee", "smartrecruiters", "workable", "teamtailor"];
+export type Provider = "ashby" | "greenhouse" | "lever" | "lever-eu" | "personio" | "recruitee" | "smartrecruiters" | "workable" | "teamtailor" | "workday" | "successfactors" | "eightfold" | "amazon";
+export const PROVIDERS: Provider[] = ["ashby", "greenhouse", "lever", "lever-eu", "personio", "recruitee", "smartrecruiters", "workable", "teamtailor", "workday", "successfactors", "eightfold", "amazon"];
+/**
+ * Large employers (Workday, SAP SuccessFactors, Eightfold, Amazon) list thousands of roles worldwide, so instead of
+ * downloading the whole board these providers are searched once per keyword and only the hits are parsed.
+ */
+export const SEARCH_PROVIDERS: Provider[] = ["workday", "successfactors", "eightfold", "amazon"];
+export const DEFAULT_SEARCH_TERMS = ["machine learning", "data engineer", "AI engineer", "data scientist", "MLOps"];
+const MAX_SEARCH_TERMS = 6;
 
 export type RawJob = {
   externalId: string;
@@ -55,6 +62,11 @@ const COUNTRY_WORDS: [RegExp, string][] = [
 export function normalizeCountry(value: string, location = ""): string {
   const raw = (value || "").trim();
   if (raw && COUNTRY_CODES[raw.toUpperCase()]) return COUNTRY_CODES[raw.toUpperCase()];
+  // "Walldorf, BW, DE" / "Berlin, BE, DEU": trust a trailing country code (checked from the end, so "Dover, DE, US" stays American).
+  for (const token of location.split(/[,;]/).map((part) => part.trim()).reverse()) {
+    if (/^[A-Z]{2,3}$/.test(token) && COUNTRY_CODES[token]) return COUNTRY_CODES[token];
+    if (token && !/^[A-Z0-9 -]{1,6}$/.test(token)) break;
+  }
   for (const [pattern, country] of COUNTRY_WORDS) if (pattern.test(raw) || pattern.test(location)) return country;
   if (/\b(?:remote|anywhere)\b/i.test(`${raw} ${location}`) && /\b(?:eu|europe|emea|cet)\b/i.test(`${raw} ${location}`)) return "Remote (EU)";
   return raw.length > 2 ? raw : "";
@@ -85,6 +97,18 @@ export function detectBoard(input: string): { provider: Provider; slug: string; 
   if (host === "apply.workable.com" && parts[0]) return { provider: "workable", slug: parts[0], jobId: parts[1] === "j" ? parts[2] : undefined };
   const teamtailor = host.match(/^([a-z0-9-]+)\.teamtailor\.com$/);
   if (teamtailor) return { provider: "teamtailor", slug: teamtailor[1], jobId: parts[0] === "jobs" ? parts[1] : undefined };
+  const workday = host.match(/^([a-z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com$/);
+  if (workday) {
+    const site = (/^[a-z]{2}-[A-Z]{2}$/.test(parts[0] || "") ? parts[1] : parts[0]) || "";
+    if (site && site !== "wday") return { provider: "workday", slug: `${workday[1]}.${workday[2]}/${site}` };
+  }
+  if (host === "www.amazon.jobs" || host === "amazon.jobs") return { provider: "amazon", slug: "amazon" };
+  // Eightfold-hosted career sites: <host>/careers?domain=company.com
+  if (parts[0] === "careers" && url.searchParams.get("domain")) return { provider: "eightfold", slug: `${host}|${url.searchParams.get("domain")}` };
+  if (host === "apply.careers.microsoft.com") return { provider: "eightfold", slug: `${host}|microsoft.com` };
+  // SAP SuccessFactors career sites (BMW, SAP, Volkswagen Group…): /job/<City-Title-Zip>/<id>/ or /search/
+  const sfIndex = parts.findIndex((part) => part === "job" || part === "search");
+  if (sfIndex >= 0 && (parts[sfIndex] === "search" || /^\d{6,}$/.test(parts[sfIndex + 2] || ""))) return { provider: "successfactors", slug: [host, ...parts.slice(0, sfIndex)].join("/"), jobId: parts[sfIndex] === "job" ? parts[sfIndex + 2] : undefined };
   return null;
 }
 
@@ -99,6 +123,43 @@ export function boardUrl(provider: Provider, slug: string) {
     case "smartrecruiters": return `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(slug)}/postings?limit=100`;
     case "workable": return `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(slug)}`;
     case "teamtailor": return `https://${encodeURIComponent(slug)}.teamtailor.com/jobs.rss`;
+    default: return searchUrl(provider, slug, DEFAULT_SEARCH_TERMS[0]).url;
+  }
+}
+
+const AMAZON_COUNTRIES = ["DEU", "NLD", "IRL", "GBR", "FRA", "ESP", "ITA", "POL", "AUT", "CHE", "BEL", "LUX", "DNK", "SWE", "FIN", "NOR", "CZE", "PRT", "ROU"];
+
+function workdayParts(slug: string) {
+  const [tenantHost, site] = slug.split("/");
+  const [tenant, pod] = tenantHost.split(".");
+  return { host: `https://${tenant}.${pod}.myworkdayjobs.com`, tenant, site: site || "" };
+}
+function splitHostSlug(slug: string) {
+  const [host, domain = ""] = slug.split("|");
+  return { host: host.replace(/\/+$/, ""), domain };
+}
+
+/** One keyword search on a large employer's career site. Workday's search is the only one that needs a POST. */
+export function searchUrl(provider: Provider, slug: string, term: string, offset = 0, variant: "default" | "pcsx" = "default"): { url: string; init?: { method: "POST"; body: string; headers: Record<string, string> } } {
+  switch (provider) {
+    case "workday": {
+      const { host, tenant, site } = workdayParts(slug);
+      return { url: `${host}/wday/cxs/${tenant}/${site}/jobs`, init: { method: "POST", body: JSON.stringify({ appliedFacets: {}, limit: 20, offset, searchText: term }), headers: { "Content-Type": "application/json", Accept: "application/json" } } };
+    }
+    case "successfactors":
+      return { url: `https://${slug.replace(/\/+$/, "")}/search/?${new URLSearchParams({ q: term, sortColumn: "referencedate", sortDirection: "desc", startrow: String(offset) })}` };
+    case "eightfold": {
+      const { host, domain } = splitHostSlug(slug);
+      // Newer Eightfold sites (Microsoft, Siemens…) only serve the PCSX search API; older ones the v2 API.
+      if (variant === "pcsx") return { url: `https://${host}/api/pcsx/search?${new URLSearchParams({ domain, query: term, location: "", start: String(offset), sort_by: "relevance" })}` };
+      return { url: `https://${host}/api/apply/v2/jobs?${new URLSearchParams({ domain, query: term, start: String(offset), num: "50", sort_by: "relevance" })}` };
+    }
+    case "amazon": {
+      const params = new URLSearchParams({ base_query: term, result_limit: "100", offset: String(offset), sort: "recent" });
+      for (const code of AMAZON_COUNTRIES) params.append("normalized_country_code[]", code);
+      return { url: `https://www.amazon.jobs/en/search.json?${params}` };
+    }
+    default: return { url: boardUrl(provider, slug) };
   }
 }
 
@@ -113,6 +174,10 @@ export function careersPageUrl(provider: Provider, slug: string) {
     case "smartrecruiters": return `https://jobs.smartrecruiters.com/${slug}`;
     case "workable": return `https://apply.workable.com/${slug}`;
     case "teamtailor": return `https://${slug}.teamtailor.com/jobs`;
+    case "workday": { const { host, site } = workdayParts(slug); return `${host}/${site}`; }
+    case "successfactors": return `https://${slug.replace(/\/+$/, "")}/search/`;
+    case "eightfold": { const { host, domain } = splitHostSlug(slug); return `https://${host}/careers?domain=${encodeURIComponent(domain)}`; }
+    case "amazon": return "https://www.amazon.jobs/en/";
   }
 }
 
@@ -127,6 +192,34 @@ const iso = (value: unknown) => { const raw = typeof value === "number" ? (value
 function xmlTag(block: string, tag: string) {
   const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"));
   return match ? match[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").trim() : "";
+}
+
+/** Workday shows "Posted Today", "Posted Yesterday", "Posted 3 Days Ago", "Posted 30+ Days Ago". */
+export function relativePosted(text: string, now = Date.now()) {
+  const lower = text.toLowerCase();
+  const days = lower.includes("today") ? 0 : lower.includes("yesterday") ? 1 : Number(lower.match(/(\d+)\+?\s*days?/)?.[1] ?? NaN);
+  return Number.isFinite(days) ? new Date(now - days * 86_400_000).toISOString() : "";
+}
+
+/** SAP SuccessFactors career sites render search results as a table of job-title links with a location cell. */
+export function parseSuccessFactors(slug: string, company: string, html: string): RawJob[] {
+  const origin = `https://${slug.split("/")[0]}`;
+  const jobs = new Map<string, RawJob>();
+  const rows = html.split(/<tr[^>]*class="[^"]*data-row/i).slice(1);
+  const blocks = rows.length ? rows : html.split(/(?=<a[^>]+class="[^"]*jobTitle-link)/i).slice(1);
+  for (const block of blocks) {
+    const link = block.match(/<a[^>]+href="([^"]*\/job\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!link) continue;
+    const href = decodeEntities(link[1]);
+    const id = href.match(/\/(\d{6,})\/?(?:[?#]|$)/)?.[1] || href;
+    if (jobs.has(id)) continue;
+    const location = htmlToText(block.match(/<span[^>]+class="[^"]*jobLocation[^"]*"[^>]*>([\s\S]*?)<\/span>/i)?.[1] || "").replace(/\s+/g, " ");
+    const date = htmlToText(block.match(/<span[^>]+class="[^"]*jobDate[^"]*"[^>]*>([\s\S]*?)<\/span>/i)?.[1] || "");
+    // Fallback location: the URL slug starts with the city ("/job/München-Senior-AI-Engineer-BY-80809/…").
+    const urlCity = decodeURIComponent(href.split("/job/")[1]?.split("/")[0] || "").split("-")[0];
+    jobs.set(id, { externalId: id, company, title: htmlToText(link[2]), location: location || urlCity, country: normalizeCountry("", location || urlCity), url: href.startsWith("http") ? href : `${origin}${href}`, postedAt: iso(date), description: "" });
+  }
+  return [...jobs.values()].filter((job) => job.title);
 }
 
 export function parseBoard(provider: Provider, slug: string, company: string, body: string): RawJob[] {
@@ -145,8 +238,37 @@ export function parseBoard(provider: Provider, slug: string, company: string, bo
       return { externalId: link.split("/jobs/")[1]?.split(/[/?-]/)[0] || link, company, title: decodeEntities(xmlTag(block, "title")), location, country: normalizeCountry("", location), url: link, postedAt: iso(xmlTag(block, "pubDate")), description: htmlToText(xmlTag(block, "description")) };
     }).filter((job) => job.title && job.url);
   }
+  if (provider === "successfactors") return parseSuccessFactors(slug, company, body);
   const data = JSON.parse(body) as unknown;
   switch (provider) {
+    case "workday": {
+      const { host, site } = workdayParts(slug);
+      return arr(obj(data).jobPostings).map((raw) => {
+        const job = obj(raw);
+        const path = str(job.externalPath);
+        const location = str(job.locationsText);
+        // Workday paths start with the primary location: /job/Germany-Munich/Title_JR123 or /job/Munich/…
+        const pathLocation = decodeURIComponent(path.split("/")[2] || "").replace(/-/g, " ");
+        return { externalId: arr(job.bulletFields).map(str)[0] || path, company, title: str(job.title), location: /^\d+ locations?$/i.test(location) ? `${pathLocation} (+ more)` : location, country: normalizeCountry("", /^\d+ locations?$/i.test(location) ? pathLocation : `${location} ${pathLocation}`), url: `${host}/${site}${path}`, postedAt: relativePosted(str(job.postedOn)), description: "" };
+      }).filter((job) => job.externalId && job.title);
+    }
+    case "eightfold": {
+      const { host } = splitHostSlug(slug);
+      const root = obj(data);
+      const positions = arr(root.positions).length ? arr(root.positions) : arr(obj(root.data).positions);
+      return positions.map((raw) => {
+        const job = obj(raw);
+        const locations = [...arr(job.locations).map(str), str(job.location)].filter((value, index, list) => value && list.indexOf(value) === index);
+        const link = str(job.canonicalPositionUrl) || str(job.positionUrl);
+        return { externalId: str(job.id) || str(job.ats_job_id), company, title: str(job.name) || str(job.title), location: locations.join("; "), country: normalizeCountry("", locations[0] || ""), url: link.startsWith("http") ? link : `https://${host}${link || `/careers/job/${str(job.id)}`}`, postedAt: iso(job.t_create || job.postedTs || job.t_update), description: htmlToText(str(job.job_description)), remote: /remote/i.test(str(job.work_location_option) || str(job.workLocationOption)) };
+      }).filter((job) => job.externalId && job.title);
+    }
+    case "amazon":
+      return arr(obj(data).jobs).map((raw) => {
+        const job = obj(raw);
+        const location = str(job.normalized_location) || str(job.location);
+        return { externalId: str(job.id_icims) || str(job.id), company: company || "Amazon", title: str(job.title), location, country: normalizeCountry(str(job.country_code), location), url: `https://www.amazon.jobs${str(job.job_path)}`, postedAt: iso(job.posted_date), description: htmlToText([str(job.description_short) || str(job.description), str(job.basic_qualifications), str(job.preferred_qualifications)].join("\n")) };
+      }).filter((job) => job.externalId && job.title);
     case "ashby":
       return arr(obj(data).jobs).map((raw) => {
         const job = obj(raw);
@@ -271,7 +393,7 @@ const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
 
 export class ResponseTooLargeError extends Error {}
 /** Fetches a URL as text. Server code uses fetchText; the browser passes a fetcher that goes through the Worker relay. */
-export type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<string>;
+export type Fetcher = (url: string, init?: { headers?: Record<string, string>; method?: "GET" | "POST"; body?: string }) => Promise<string>;
 const MAX_RESPONSE_CHARS = 6_000_000;
 
 /** Fetches text. Oversized bodies throw instead of being truncated (a cut-off JSON document cannot be parsed). */
@@ -290,14 +412,61 @@ export async function fetchText(url: string, init: RequestInit = {}, timeoutMs =
   } finally { clearTimeout(timer); }
 }
 
-export async function fetchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText) {
+export async function fetchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText, terms: string[] = DEFAULT_SEARCH_TERMS) {
+  if (SEARCH_PROVIDERS.includes(provider)) return searchBoard(provider, slug, company, fetcher, terms);
   try {
     return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug)));
   } catch (error) {
     // Very large Greenhouse boards (Anthropic, Stripe…) exceed 5 MB with descriptions included:
     // fall back to the compact listing, so roles are still found and scored on title and location.
-    if (provider !== "greenhouse" || !(error instanceof ResponseTooLargeError)) throw error;
+    // A body cut off mid-stream fails to parse (SyntaxError): the compact listing is small enough to arrive whole.
+    if (provider !== "greenhouse" || !(error instanceof ResponseTooLargeError || error instanceof SyntaxError)) throw error;
     return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug).replace("?content=true", "")));
+  }
+}
+
+/** Searches a large employer once per keyword and merges the hits. Fails only if every search fails. */
+export async function searchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText, terms: string[] = DEFAULT_SEARCH_TERMS) {
+  const jobs = new Map<string, RawJob>();
+  const queries = [...new Set((terms.length ? terms : DEFAULT_SEARCH_TERMS).map((term) => term.trim()).filter(Boolean))].slice(0, MAX_SEARCH_TERMS);
+  let lastError: unknown = null;
+  let succeeded = 0;
+  let variant: "default" | "pcsx" = "default";
+  for (const term of queries) {
+    try {
+      if (provider === "eightfold" && !succeeded && variant === "default") {
+        try {
+          const request = searchUrl(provider, slug, term);
+          for (const job of parseBoard(provider, slug, company, await fetcher(request.url, request.init))) if (!jobs.has(job.externalId)) jobs.set(job.externalId, job);
+          succeeded += 1;
+          continue;
+        } catch { variant = "pcsx"; }
+      }
+      const request = searchUrl(provider, slug, term, 0, variant);
+      for (const job of parseBoard(provider, slug, company, await fetcher(request.url, request.init))) if (!jobs.has(job.externalId)) jobs.set(job.externalId, job);
+      succeeded += 1;
+    } catch (error) { lastError = error; }
+  }
+  if (!succeeded && lastError) throw lastError;
+  if (provider === "workday") await enrichWorkday(slug, [...jobs.values()], fetcher);
+  return [...jobs.values()];
+}
+
+/** Workday's search list has no description and says "3 Locations" for multi-site roles: fetch details for a capped number. */
+async function enrichWorkday(slug: string, jobs: RawJob[], fetcher: Fetcher, limit = 15) {
+  const { host, tenant, site } = workdayParts(slug);
+  for (const job of jobs.filter((entry) => !entry.country || EUROPE.has(entry.country) || entry.location.includes("(+ more)")).slice(0, limit)) {
+    try {
+      const path = job.url.slice(`${host}/${site}`.length);
+      const info = obj(obj(JSON.parse(await fetcher(`${host}/wday/cxs/${tenant}/${site}${path}`, { headers: { Accept: "application/json" } }))).jobPostingInfo);
+      const locations = [str(info.location), ...arr(info.additionalLocations).map(str)].filter(Boolean);
+      if (locations.length) job.location = locations.join("; ");
+      const country = normalizeCountry(str(obj(info.country).descriptor), locations.join(" "));
+      if (country) job.country = locations.map((place) => normalizeCountry("", place)).find((place) => EUROPE.has(place)) || country;
+      job.description = htmlToText(str(info.jobDescription));
+      if (str(info.startDate)) job.postedAt = iso(info.startDate) || job.postedAt;
+      job.remote = /remote/i.test(str(info.remoteType)) || job.remote;
+    } catch { /* keep the list data */ }
   }
 }
 
@@ -326,7 +495,7 @@ export function assertPublicUrl(raw: string) {
 export async function importJobFromUrl(raw: string, fetcher: Fetcher = fetchText): Promise<ImportedJob & { method: string }> {
   const url = assertPublicUrl(raw);
   const board = detectBoard(url.toString());
-  if (board?.jobId && board.provider !== "teamtailor") {
+  if (board?.jobId && board.provider !== "teamtailor" && !SEARCH_PROVIDERS.includes(board.provider)) {
     try {
       let jobs: RawJob[] = [];
       if (board.provider === "greenhouse") {
@@ -353,8 +522,58 @@ export async function importJobFromUrl(raw: string, fetcher: Fetcher = fetchText
 
 // ---------- suggested boards ----------
 
-/** European employers whose public ATS boards are worth scanning. Slugs can change: a wrong one shows as a scan error you can remove. */
-export const SUGGESTED_BOARDS: { company: string; provider: Provider; slug: string }[] = [
+export const BOARD_GROUPS = ["European AI startups", "German corporates", "European tech", "Global tech"] as const;
+export type BoardGroup = typeof BOARD_GROUPS[number];
+type Suggested = { company: string; provider: Provider; slug: string; group?: BoardGroup };
+
+/**
+ * Big employers with a public careers search. Google, Apple, Meta, Mercedes-Benz and IBM have no public job feed,
+ * so they can't be scanned. Slugs can change: a wrong one shows as a scan error you can remove.
+ */
+const BIG_EMPLOYERS: Suggested[] = [
+  // Germany's largest employers (SAP SuccessFactors, Eightfold, Workday, SmartRecruiters career sites)
+  { company: "SAP", provider: "successfactors", slug: "jobs.sap.com", group: "German corporates" },
+  { company: "BMW Group", provider: "successfactors", slug: "jobs.bmwgroup.com", group: "German corporates" },
+  { company: "Audi", provider: "successfactors", slug: "jobs.volkswagen-group.com/Audi", group: "German corporates" },
+  { company: "CARIAD (Volkswagen software)", provider: "successfactors", slug: "jobs.volkswagen-group.com/cariad", group: "German corporates" },
+  { company: "Siemens", provider: "eightfold", slug: "jobs.siemens.com|siemens.com", group: "German corporates" },
+  { company: "Infineon", provider: "eightfold", slug: "jobs.infineon.com|infineon.com", group: "German corporates" },
+  { company: "Bosch", provider: "smartrecruiters", slug: "BoschGroup", group: "German corporates" },
+  { company: "Deutsche Bank", provider: "workday", slug: "db.wd3/DBWebsite", group: "German corporates" },
+  // European tech
+  { company: "Spotify", provider: "lever", slug: "spotify", group: "European tech" },
+  { company: "Philips", provider: "workday", slug: "philips.wd3/jobs-and-careers", group: "European tech" },
+  { company: "Canonical", provider: "greenhouse", slug: "canonical", group: "European tech" },
+  { company: "Grafana Labs", provider: "greenhouse", slug: "grafanalabs", group: "European tech" },
+  { company: "Hugging Face", provider: "workable", slug: "huggingface", group: "European tech" },
+  { company: "ElevenLabs", provider: "ashby", slug: "elevenlabs", group: "European tech" },
+  { company: "Synthesia", provider: "ashby", slug: "synthesia", group: "European tech" },
+  { company: "Monzo", provider: "greenhouse", slug: "monzo", group: "European tech" },
+  // Global tech companies hiring across Europe
+  { company: "Amazon / AWS", provider: "amazon", slug: "amazon", group: "Global tech" },
+  { company: "Microsoft", provider: "eightfold", slug: "apply.careers.microsoft.com|microsoft.com", group: "Global tech" },
+  { company: "NVIDIA", provider: "workday", slug: "nvidia.wd5/NVIDIAExternalCareerSite", group: "Global tech" },
+  { company: "Salesforce", provider: "workday", slug: "salesforce.wd12/External_Career_Site", group: "Global tech" },
+  { company: "Adobe", provider: "workday", slug: "adobe.wd5/external_experienced", group: "Global tech" },
+  { company: "Intel", provider: "workday", slug: "intel.wd1/External", group: "Global tech" },
+  { company: "Red Hat", provider: "workday", slug: "redhat.wd5/jobs", group: "Global tech" },
+  { company: "Workday", provider: "workday", slug: "workday.wd5/Workday", group: "Global tech" },
+  { company: "Mastercard", provider: "workday", slug: "mastercard.wd1/CorporateCareers", group: "Global tech" },
+  { company: "ServiceNow", provider: "smartrecruiters", slug: "ServiceNow", group: "Global tech" },
+  { company: "Visa", provider: "smartrecruiters", slug: "Visa", group: "Global tech" },
+  { company: "OpenAI", provider: "ashby", slug: "openai", group: "Global tech" },
+  { company: "Palantir", provider: "lever", slug: "palantir", group: "Global tech" },
+  { company: "Cloudflare", provider: "greenhouse", slug: "cloudflare", group: "Global tech" },
+  { company: "GitLab", provider: "greenhouse", slug: "gitlab", group: "Global tech" },
+  { company: "Twilio", provider: "greenhouse", slug: "twilio", group: "Global tech" },
+  { company: "Okta", provider: "greenhouse", slug: "okta", group: "Global tech" },
+  { company: "Figma", provider: "greenhouse", slug: "figma", group: "Global tech" },
+  { company: "Airbnb", provider: "greenhouse", slug: "airbnb", group: "Global tech" },
+];
+
+/** European employers whose public ATS boards are worth scanning, then the big employers above. */
+export const SUGGESTED_BOARDS: (Suggested & { group: BoardGroup })[] = ([
+
   { company: "Qontext", provider: "ashby", slug: "qontext" }, { company: "Kuro", provider: "ashby", slug: "kuro" },
   { company: "Integral", provider: "ashby", slug: "integral-de" }, { company: "Cortea AI", provider: "ashby", slug: "cortea" },
   { company: "DeepL", provider: "ashby", slug: "DeepL" }, { company: "n8n", provider: "ashby", slug: "n8n" },
@@ -375,4 +594,4 @@ export const SUGGESTED_BOARDS: { company: string; provider: Provider; slug: stri
   { company: "Elastic", provider: "greenhouse", slug: "elastic" }, { company: "Databricks", provider: "greenhouse", slug: "databricks" },
   { company: "Wolt", provider: "greenhouse", slug: "wolt" }, { company: "IONOS", provider: "greenhouse", slug: "ionos" },
   { company: "Bitpanda", provider: "greenhouse", slug: "bitpanda" },
-];
+] as Suggested[]).map((board) => ({ ...board, group: "European AI startups" as BoardGroup })).concat(BIG_EMPLOYERS.map((board) => ({ ...board, group: board.group || "Global tech" })));
