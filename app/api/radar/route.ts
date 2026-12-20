@@ -1,7 +1,8 @@
 import { handle, json, readJson } from "../../../lib/api";
 import { deleteBoard, getSettings, listBoards, listLeads, markBoardScanned, setLeadState, setSettings, upsertBoard, upsertLeads } from "../../../lib/db";
 import { BOARD_GROUPS, detectBoard, PROVIDERS, SUGGESTED_BOARDS, type Provider } from "../../../lib/job-sources";
-import { DAAD_PHD_FEED, isPhdLeadId, phdSettings, SUGGESTED_PHD_FEEDS } from "../../../lib/phd";
+import { cleanContact, FUNDING_PROVIDER, fundingSettings, isFundingLeadId, SUGGESTED_FUNDING_FEEDS, type StartupContact } from "../../../lib/funding";
+import { DAAD_PHD_FEED, FUNDED_PHD_COUNTRIES, isPhdLeadId, phdSettings, SUGGESTED_PHD_FEEDS } from "../../../lib/phd";
 import { radarSettings, scanRadar } from "../../../lib/radar";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +14,21 @@ async function state(db: Parameters<typeof listBoards>[0]) {
     await upsertBoard(db, { company: DAAD_PHD_FEED.name, provider: "feed", slug: DAAD_PHD_FEED.url });
     settings = await setSettings(db, { phdDaadAdded: true });
   }
+  // Dec 2026: PhD search moved to well-funded countries (Germany, Switzerland, US…) with Max Planck, Helmholtz and
+  // Nature Careers as sources. Applied once; the old default ("Anywhere in Europe") is replaced, a custom choice is kept.
+  if (!settings.phdFundedCountries) {
+    for (const feed of SUGGESTED_PHD_FEEDS) await upsertBoard(db, { company: feed.name, provider: "feed", slug: feed.url });
+    const current = phdSettings(settings.phd);
+    const oldDefault = current.countries.length === 1 && current.countries[0] === "Europe";
+    settings = await setSettings(db, { phdFundedCountries: true, ...(oldDefault ? { phd: { ...current, countries: FUNDED_PHD_COUNTRIES } } : {}) });
+  }
+  // The funding news feeds are added once too.
+  if (!settings.fundingFeedsAdded) {
+    for (const feed of SUGGESTED_FUNDING_FEEDS) await upsertBoard(db, { company: feed.name, provider: FUNDING_PROVIDER, slug: feed.url });
+    settings = await setSettings(db, { fundingFeedsAdded: true });
+  }
   const allBoards = await listBoards(db);
-  const boards = allBoards.filter((board) => board.provider !== "feed");
+  const boards = allBoards.filter((board) => board.provider !== "feed" && board.provider !== FUNDING_PROVIDER);
   const have = new Set(allBoards.map((board) => board.id));
   const suggested = BOARD_GROUPS.map((group) => {
     const list = SUGGESTED_BOARDS.filter((board) => board.group === group);
@@ -24,10 +38,14 @@ async function state(db: Parameters<typeof listBoards>[0]) {
   const phdFeeds = allBoards.filter((board) => board.provider === "feed");
   const phd = phdSettings(settings.phd);
   return {
-    leads: leads.filter((lead) => !isPhdLeadId(lead.id)), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, phdLastScan: settings.phdLastScan || null, suggested,
+    leads: leads.filter((lead) => !isPhdLeadId(lead.id) && !isFundingLeadId(lead.id)), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, phdLastScan: settings.phdLastScan || null, suggested,
     // PhD positions: their own leads (ids "phd:…"), feeds and filters, scanned in the same pass as jobs.
     phdLeads: leads.filter((lead) => isPhdLeadId(lead.id) && (!phd.fundedOnly || lead.state !== "new" || lead.visaSignal === "Funded")), phdFeeds, phd,
     phdSuggested: SUGGESTED_PHD_FEEDS.filter((feed) => !have.has(`feed:${feed.url}`.toLowerCase())).length,
+    // Funding radar: German startups that recently raised money, with the job board and emails found for each.
+    fundingLeads: leads.filter((lead) => isFundingLeadId(lead.id)), fundingFeeds: allBoards.filter((board) => board.provider === FUNDING_PROVIDER),
+    funding: fundingSettings(settings.funding), fundingContacts: (settings.fundingContacts || {}) as Record<string, StartupContact>, fundingLastScan: settings.fundingLastScan || null,
+    fundingSuggested: SUGGESTED_FUNDING_FEEDS.filter((feed) => !have.has(`${FUNDING_PROVIDER}:${feed.url}`.toLowerCase())).length,
   };
 }
 
@@ -72,7 +90,7 @@ export async function POST(request: Request) {
         const errors = (Array.isArray(report.errors) ? report.errors : []).slice(0, 60).map((entry) => ({ source: String((entry as Record<string, unknown>)?.source || "").slice(0, 120), error: String((entry as Record<string, unknown>)?.error || "").slice(0, 300) }));
         const saved = { boardsScanned: count("boardsScanned"), feedsScanned: count("feedsScanned"), matched: count("matched"), newLeads: count("newLeads"), errors, at: new Date().toISOString(), trigger: body.trigger === "auto" || body.trigger === "scheduled" ? body.trigger : "manual" };
         // A PhD-only scan (from the PhD page) is logged on its own, so Discover still shows when jobs were last scanned.
-        await setSettings(db, { [body.scope === "phd" ? "phdLastScan" : "radarLastScan"]: saved });
+        await setSettings(db, { [body.scope === "phd" ? "phdLastScan" : body.scope === "funding" ? "fundingLastScan" : "radarLastScan"]: saved });
         return json({ ...(await state(db)), report: saved });
       }
       case "addBoard": {
@@ -93,6 +111,29 @@ export async function POST(request: Request) {
         else await upsertBoard(db, { company: String(body.name || "").trim() || url.hostname.replace(/^www\./, ""), provider: "feed", slug: url.toString() });
         return json(await state(db));
       }
+      case "saveFundingContact": {
+        const id = text(body.id, 120);
+        const contact = cleanContact(body.contact);
+        if (!isFundingLeadId(id) || !contact) return json({ error: "Invalid contact" }, 400);
+        const current = ((await getSettings(db)).fundingContacts || {}) as Record<string, StartupContact>;
+        // Keep the 400 most recent lookups.
+        const next = Object.fromEntries([...Object.entries({ ...current, [id]: contact })].sort((a, b) => b[1].checkedAt.localeCompare(a[1].checkedAt)).slice(0, 400));
+        await setSettings(db, { fundingContacts: next });
+        return json(await state(db));
+      }
+      case "addFundingFeed": {
+        let url: URL;
+        try { url = new URL(String(body.url || "").trim()); } catch { return json({ error: "Paste the feed's full address (RSS or Atom), starting with https://" }, 400); }
+        if (!/^https?:$/.test(url.protocol)) return json({ error: "Only http(s) feeds can be added" }, 400);
+        await upsertBoard(db, { company: String(body.name || "").trim() || url.hostname.replace(/^www\./, ""), provider: FUNDING_PROVIDER, slug: url.toString() });
+        return json(await state(db));
+      }
+      case "seedFundingFeeds":
+        for (const feed of SUGGESTED_FUNDING_FEEDS) await upsertBoard(db, { company: feed.name, provider: FUNDING_PROVIDER, slug: feed.url });
+        return json(await state(db));
+      case "saveFundingSettings":
+        await setSettings(db, { funding: fundingSettings(body.settings) });
+        return json(await state(db));
       case "seedPhdFeeds":
         for (const feed of SUGGESTED_PHD_FEEDS) await upsertBoard(db, { company: feed.name, provider: "feed", slug: feed.url });
         return json(await state(db));

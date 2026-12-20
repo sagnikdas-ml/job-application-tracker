@@ -29,8 +29,8 @@ test("PhD leads: own id prefix, closed positions and other countries dropped", (
   const job = (patch) => ({ externalId: "1", company: "TU Munich", title: "PhD Position in NLP and LLMs", location: "Munich", country: "Germany", url: "https://x", postedAt: "", description: "Funded position on machine translation.", ...patch });
   const settings = phdSettings({});
   const now = Date.parse("2026-12-20T00:00:00Z");
-  const leads = scorePhd([job({}), job({ externalId: "2", description: "Deadline: 1 December 2026" }), job({ externalId: "3", country: "United States", location: "Boston" })], "feed", "https://x/rss", settings, now);
-  assert.deepEqual(leads.map((lead) => lead.id), ["phd:feed:https://x/rss:1"]);
+  const leads = scorePhd([job({}), job({ externalId: "2", description: "Deadline: 1 December 2026" }), job({ externalId: "3", country: "Italy", location: "Milan" }), job({ externalId: "4", country: "United States", location: "Boston" })], "feed", "https://x/rss", settings, now);
+  assert.deepEqual(leads.map((lead) => lead.id), ["phd:feed:https://x/rss:1", "phd:feed:https://x/rss:4"]);
   assert.equal(leads[0].visaSignal, "Funded");
 });
 
@@ -99,4 +99,18 @@ test("DAAD PhDGermany feed: every item counts, institution and deadline are read
   assert.ok(leads.every((lead) => lead.visaSignal === "Funded"));
   assert.equal(scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phdSettings({ fundedOnly: false })).length, 3);
   assert.equal(SUGGESTED_PHD_FEEDS[0].url, DAAD_PHD_FEED.url);
+});
+
+test("Helmholtz XML export: PhD studentships are found with institution, country and deadline", () => {
+  const body = `<jobs><job><requisitionNumber>15196486</requisitionNumber><title>Machine Learning for Multilingual Clinical Text</title><employerName>Helmholtz Munich</employerName>
+<applicationUrl>https://jobs.helmholtz-muenchen.de/jobposting/abc?ref=helmholtz</applicationUrl><description><![CDATA[<p>LLM and NLP research. Salary according to TV-L E13.</p>]]></description>
+<createdOn>2026-11-05</createdOn><expiresOn>2099-01-10</expiresOn><jobType>PhD Studentship</jobType><addresses><address><city>Munich</city><country>Germany</country></address></addresses></job>
+<job><requisitionNumber>2</requisitionNumber><title>Postdoc in Metabolism</title><applicationUrl>https://x/2</applicationUrl><jobType>Postdoctoral</jobType><createdOn>2026-11-05</createdOn></job></jobs>`;
+  const jobs = parseFeed("https://helmholtz.de/en/xml-export-nature", "Helmholtz Association", body);
+  assert.equal(jobs.length, 2);
+  assert.deepEqual([jobs[0].company, jobs[0].country, jobs[0].location, jobs[0].postedAt.slice(0, 10)], ["Helmholtz Munich", "Germany", "Munich, Germany", "2026-11-05"]);
+  const leads = scorePhd(jobs, "feed", "https://helmholtz.de/en/xml-export-nature", phdSettings({}));
+  assert.equal(leads.length, 1);
+  assert.match(leads[0].title, /\(PhD\)$/);
+  assert.match(leads[0].snippet, /Deadline 2099-01-10/);
 });

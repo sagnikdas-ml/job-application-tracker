@@ -325,7 +325,7 @@ export function parseBoard(provider: Provider, slug: string, company: string, bo
 // ---------- RSS / Atom feeds (university job pages, jobs.ac.uk, …) ----------
 
 const TLD_COUNTRY: Record<string, string> = { de: "Germany", nl: "Netherlands", ie: "Ireland", uk: "United Kingdom", at: "Austria", ch: "Switzerland", be: "Belgium", lu: "Luxembourg", fr: "France", es: "Spain", pt: "Portugal", it: "Italy", dk: "Denmark", se: "Sweden", fi: "Finland", no: "Norway", pl: "Poland", cz: "Czechia", ee: "Estonia" };
-function feedTag(block: string, name: string) {
+export function feedTag(block: string, name: string) {
   const match = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i"));
   return match ? match[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").trim() : "";
 }
@@ -336,18 +336,24 @@ export function parseFeed(feedUrl: string, source: string, body: string): RawJob
   try { host = new URL(feedUrl).hostname; } catch { /* keep empty */ }
   const fallbackCountry = TLD_COUNTRY[host.split(".").pop() || ""] || "";
   const blocks = [...body.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map((match) => match[0]);
-  const entries = blocks.length ? blocks : [...body.matchAll(/<entry[\s>][\s\S]*?<\/entry>/gi)].map((match) => match[0]);
+  const atom = blocks.length ? [] : [...body.matchAll(/<entry[\s>][\s\S]*?<\/entry>/gi)].map((match) => match[0]);
+  // Job-board XML exports (Helmholtz: <jobs><job>…</job></jobs>) work too.
+  const entries = blocks.length ? blocks : atom.length ? atom : [...body.matchAll(/<job[\s>][\s\S]*?<\/job>/gi)].map((match) => match[0]);
   return entries.map((block) => {
-    const link = decodeEntities(feedTag(block, "link") || block.match(/<link[^>]+href="([^"]+)"/i)?.[1] || feedTag(block, "guid"));
-    const title = htmlToText(feedTag(block, "title"));
-    const deadline = htmlToText(feedTag(block, "applicationDeadline") || feedTag(block, "closingDate") || feedTag(block, "deadline"));
+    const link = decodeEntities(feedTag(block, "link") || block.match(/<link[^>]+href="([^"]+)"/i)?.[1] || feedTag(block, "applicationUrl") || feedTag(block, "url") || feedTag(block, "guid"));
+    const jobType = htmlToText(feedTag(block, "jobType"));
+    const rawTitle = htmlToText(feedTag(block, "title"));
+    // An export that types the post as a PhD studentship says so in the title, where PhD detection looks.
+    const title = /ph\.?d|doctoral/i.test(jobType) && !/ph\.?d|doctoral|doktorand/i.test(rawTitle) ? `${rawTitle} (PhD)` : rawTitle;
+    const deadline = htmlToText(feedTag(block, "applicationDeadline") || feedTag(block, "closingDate") || feedTag(block, "deadline") || feedTag(block, "expiresOn"));
     const body = htmlToText(feedTag(block, "description") || feedTag(block, "content:encoded") || feedTag(block, "summary") || feedTag(block, "content"));
     const description = deadline ? `${body}\nApplication deadline: ${deadline}` : body;
-    const location = htmlToText(feedTag(block, "location") || feedTag(block, "job:location") || "");
-    const country = normalizeCountry("", `${location} ${title}`) || fallbackCountry;
-    const date = feedTag(block, "pubDate") || feedTag(block, "published") || feedTag(block, "updated") || feedTag(block, "dc:date");
+    const place = feedTag(block, "address");
+    const location = htmlToText(feedTag(block, "location") || feedTag(block, "job:location") || [feedTag(place, "city"), feedTag(place, "country")].filter(Boolean).join(", ") || "");
+    const country = normalizeCountry("", `${location} ${title}`) || fallbackCountry || normalizeCountry("", description.slice(0, 300));
+    const date = feedTag(block, "pubDate") || feedTag(block, "published") || feedTag(block, "updated") || feedTag(block, "dc:date") || feedTag(block, "createdOn");
     const time = Date.parse(date);
-    return { externalId: (feedTag(block, "guid") || link || title).slice(-200), company: htmlToText(feedTag(block, "company") || feedTag(block, "employer") || "") || source, title, location: location || country, country, url: link, postedAt: Number.isFinite(time) ? new Date(time).toISOString() : "", description };
+    return { externalId: (feedTag(block, "guid") || feedTag(block, "requisitionNumber") || link || title).slice(-200), company: htmlToText(feedTag(block, "company") || feedTag(block, "employer") || feedTag(block, "employerName") || "") || source, title, location: location || country, country, url: link, postedAt: Number.isFinite(time) ? new Date(time).toISOString() : "", description };
   }).filter((job) => job.title && job.url);
 }
 

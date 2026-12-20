@@ -804,3 +804,18 @@ button.vital:hover { border-color: var(--line-strong); transform: translateY(-1p
 .lead-search input:not([type="checkbox"]) { border: 0; background: none; padding: 6px 0; font-size: 13.5px; width: 100%; box-shadow: none; outline: none; }
 .lead-search input:focus { box-shadow: none; }
 .seg-icon { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- funding radar ---------- */
+.lead.startup { align-items: flex-start; }
+.startup-head { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 15px; }
+.startup-head b { font-weight: 650; }
+.startup-head .amount { font-weight: 700; color: var(--accent-ink, var(--accent)); background: var(--accent-soft); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+.lead-title.small { font-size: 13px; font-weight: 500; color: var(--ink-2); margin-top: 2px; white-space: normal; }
+.lead-title.small svg { opacity: 1; }
+.startup-contact { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; align-items: center; }
+.startup-contact .chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12.5px; font-weight: 520; white-space: nowrap; }
+.startup-contact a.chip:hover { border-color: var(--line-strong); color: var(--ink); }
+.startup-contact .chip.good { background: var(--good-soft); border-color: transparent; color: var(--good); }
+.startup-contact .chip.action { cursor: pointer; border-style: dashed; color: var(--ink-3); }
+.startup-contact .chip.action:hover:not(:disabled) { color: var(--accent-ink, var(--accent)); border-color: var(--accent); }
+.startup-contact .muted { font-size: 12.5px; }

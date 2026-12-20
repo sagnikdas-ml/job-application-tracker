@@ -7,7 +7,7 @@ import { formatDateTime, pluralize } from "./model";
 import { Avatar, Empty, Flag, Icon, Segmented } from "./ui";
 
 type Tab = "new" | "saved" | "sources";
-const COUNTRY_CHOICES = ["Europe", "Germany", "Netherlands", "Switzerland", "Austria", "Denmark", "Sweden", "Finland", "Norway", "Belgium", "France", "Ireland", "United Kingdom", "Spain", "Italy"];
+const COUNTRY_CHOICES = ["Germany", "Switzerland", "United States", "Netherlands", "Denmark", "Sweden", "Norway", "Austria", "Finland", "Belgium", "Luxembourg", "France", "Ireland", "United Kingdom", "Canada", "Europe"];
 
 function Sources() {
   const { radar } = useWorkspace();
@@ -29,8 +29,8 @@ function Sources() {
   const feeds = [...state.phdFeeds].sort((a, b) => Number(Boolean(b.lastError)) - Number(Boolean(a.lastError)) || a.company.localeCompare(b.company));
   return <div className="sources">
     <section className="card">
-      <div className="card-head"><div><h2>PhD portals & university feeds <span className="count">{feeds.length}</span></h2><p>DAAD PhDGermany is included. Paste any other RSS or Atom feed of openings, such as a university&apos;s vacancies feed. PhD positions are picked out and matched to your research profile. A careers link from a supported job board works too.</p></div>
-        {state.phdSuggested > 0 && <button type="button" className="btn sm" onClick={() => void radar.act({ action: "seedPhdFeeds" }, "PhD sources added")}>+ PhD sources <span className="count">{state.phdSuggested}</span></button>}
+      <div className="card-head"><div><h2>PhD portals & university feeds <span className="count">{feeds.length}</span></h2><p>DAAD, Max Planck, Helmholtz and Nature Careers (worldwide, US and Switzerland included) are set up. Paste any other RSS or Atom feed of openings, such as a university&apos;s vacancies feed. PhD positions are picked out and matched to your research profile. A careers link from a supported job board works too.</p></div>
+        {state.phdSuggested > 0 && <button type="button" className="btn sm" onClick={() => void radar.act({ action: "seedPhdFeeds" }, "PhD sources added")}>+ Suggested sources <span className="count">{state.phdSuggested}</span></button>}
       </div>
       <form className="inline-form" onSubmit={addFeed}>
         <input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://university.example/jobs/rss" required aria-label="Feed address" />
@@ -70,7 +70,7 @@ export default function Phd() {
   const minScore = radar.state?.phd.minScore ?? 0;
   return <div className="page discover">
     <header className="page-head row">
-      <div><h1>PhD positions</h1><p className="lede">Doctoral positions from {radar.state ? pluralize(radar.state.phdFeeds.filter((feed) => feed.enabled).length, "PhD source") : "PhD sources"} (DAAD and university feeds), industrial PhDs at your company boards and the Arbeitnow feed, matched to your research profile.</p></div>
+      <div><h1>PhD positions</h1><p className="lede">Doctoral positions from {radar.state ? pluralize(radar.state.phdFeeds.filter((feed) => feed.enabled).length, "PhD source") : "PhD sources"} (DAAD, Max Planck, Helmholtz, Nature Careers), in well-funded countries, matched to your research profile.</p></div>
     </header>
     <Segmented label="PhD positions" value={tab} onChange={(value) => navigate("phd", value === "new" ? "" : value)} options={[
       { id: "new", label: "New", count: leads.filter((lead) => lead.state === "new" && lead.fitScore >= minScore).length },
