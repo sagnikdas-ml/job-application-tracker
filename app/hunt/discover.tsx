@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { CATALOG_SOURCES, COMPANY_CATALOG, type CatalogCompany, catalogMatch, normalizeCompanyName } from "../../lib/company-catalog";
 import type { Application, JobLead } from "../../lib/types";
 import { useWorkspace } from "./context";
+import { activeFilterCount, EMPTY_FILTERS, filterLeads, groupOf, type LeadFilters, ROLE_TYPES, SENIORITY } from "../../lib/lead-filters";
 import { LeadRow } from "./lead-row";
 import { ago, formatDateTime, isTerminal, pluralize } from "./model";
 import { api } from "./store";
@@ -12,18 +13,29 @@ import { Avatar, Empty, Flag, Icon, Kbd, Segmented, useHotkeys } from "./ui";
 type Tab = "new" | "saved" | "companies" | "sources";
 const COUNTRY_CHOICES = ["Europe", "Germany", "Netherlands", "Ireland", "Austria", "Switzerland", "Belgium", "Luxembourg", "Denmark", "Sweden", "Finland", "France", "Spain", "Portugal", "Poland", "Czechia", "United Kingdom"];
 const PROVIDER_LABEL: Record<string, string> = { ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU", personio: "Personio", recruitee: "Recruitee", smartrecruiters: "SmartRecruiters", workable: "Workable", teamtailor: "Teamtailor", workday: "Workday", successfactors: "SAP SuccessFactors", eightfold: "Eightfold", amazon: "Amazon Jobs", arbeitnow: "Arbeitnow" };
-const BLOCKING_LANGUAGE = /German required|Dutch required/;
+
+const FILTERS_KEY = "hunt-lead-filters";
+function useLeadFilters(scope: string) {
+  const key = `${FILTERS_KEY}-${scope}`;
+  const [filters, setFilters] = useState<LeadFilters>(() => {
+    if (typeof window === "undefined") return EMPTY_FILTERS;
+    try { const stored = JSON.parse(localStorage.getItem(key) || "null"); return stored && typeof stored === "object" ? { ...EMPTY_FILTERS, ...stored } : EMPTY_FILTERS; } catch { return EMPTY_FILTERS; }
+  });
+  const update = (patch: Partial<LeadFilters>) => setFilters((current) => { const next = { ...current, ...patch }; localStorage.setItem(key, JSON.stringify(next)); return next; });
+  return [filters, update] as const;
+}
 
 function Leads({ state: wanted }: { state: "new" | "saved" }) {
   const { radar, trackLead } = useWorkspace();
-  const [country, setCountry] = useState("");
-  const [minFit, setMinFit] = useState(0);
-  const [hideLanguage, setHideLanguage] = useState(false);
+  const [filters, setFilter] = useLeadFilters(wanted);
   const [cursor, setCursor] = useState(0);
   const all = useMemo(() => (radar.state?.leads || []).filter((lead) => lead.state === wanted), [radar.state, wanted]);
-  const countries = useMemo(() => [...new Set(all.map((lead) => lead.country).filter(Boolean))].sort(), [all]);
-  const leads = useMemo(() => all.filter((lead) => (!country || lead.country === country) && lead.fitScore >= minFit && !(hideLanguage && BLOCKING_LANGUAGE.test(lead.languageSignal)))
-    .sort((a, b) => b.fitScore - a.fitScore || b.firstSeenAt.localeCompare(a.firstSeenAt)), [all, country, minFit, hideLanguage]);
+  const options = useMemo(() => {
+    const distinct = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    return { countries: distinct(all.map((lead) => lead.country)), companies: distinct(all.map((lead) => lead.company)), groups: distinct(all.map(groupOf)) };
+  }, [all]);
+  const leads = useMemo(() => filterLeads(all, filters), [all, filters]);
+  const activeFilters = activeFilterCount(filters);
   const active = Math.min(cursor, Math.max(leads.length - 1, 0));
   const current: JobLead | undefined = leads[active];
 
@@ -40,14 +52,27 @@ function Leads({ state: wanted }: { state: "new" | "saved" }) {
   return <>
     <div className="toolbar">
       <div className="toolbar-filters">
-        <select value={country} onChange={(event) => setCountry(event.target.value)} aria-label="Country"><option value="">All countries</option>{countries.map((name) => <option key={name}>{name}</option>)}</select>
-        <Segmented label="Minimum fit" value={String(minFit)} onChange={(value) => setMinFit(Number(value))} options={[{ id: "0", label: "Any fit" }, { id: "60", label: "60+" }, { id: "75", label: "75+" }]} />
-        <label className="toggle"><input type="checkbox" checked={hideLanguage} onChange={(event) => setHideLanguage(event.target.checked)} />Hide German/Dutch-required</label>
+        <input type="search" className="lead-search" value={filters.query} onChange={(event) => setFilter({ query: event.target.value })} placeholder="Search title, company, skill…" aria-label="Search leads" />
+        <Segmented label="Minimum fit" value={String(filters.minFit)} onChange={(value) => setFilter({ minFit: Number(value) })} options={[{ id: "0", label: "Any fit" }, { id: "60", label: "60+" }, { id: "75", label: "75+" }]} />
+        <select value={filters.sort} onChange={(event) => setFilter({ sort: event.target.value as LeadFilters["sort"] })} aria-label="Sort"><option value="fit">Best fit first</option><option value="newest">Newest first</option></select>
       </div>
       {wanted === "new" && <div className="scan-box">
         <span className="muted">{radar.scanning ? `Scanning ${radar.scanning}` : last?.at ? `Last scan ${ago(last.at) === "today" ? "today" : `${ago(last.at)} ago`}${last.errors.length ? ` · ${last.errors.length} sources failed` : ""}` : "Not scanned yet"}</span>
         <button type="button" className="btn" onClick={() => void radar.scan()} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
       </div>}
+    </div>
+    <div className="filter-bar">
+      <select value={filters.group} onChange={(event) => setFilter({ group: event.target.value, company: "" })} aria-label="Company type"><option value="">All company types</option>{options.groups.map((name) => <option key={name}>{name}</option>)}</select>
+      <select value={filters.company} onChange={(event) => setFilter({ company: event.target.value })} aria-label="Company"><option value="">All companies</option>{options.companies.filter((name) => !filters.group || all.some((lead) => lead.company === name && groupOf(lead) === filters.group)).map((name) => <option key={name}>{name}</option>)}</select>
+      <select value={filters.country} onChange={(event) => setFilter({ country: event.target.value })} aria-label="Country"><option value="">All countries</option>{options.countries.map((name) => <option key={name}>{name}</option>)}</select>
+      <select value={filters.role} onChange={(event) => setFilter({ role: event.target.value })} aria-label="Role type"><option value="">All role types</option>{ROLE_TYPES.map((role) => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
+      <select value={filters.seniority} onChange={(event) => setFilter({ seniority: event.target.value })} aria-label="Seniority"><option value="">Any seniority</option>{SENIORITY.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select>
+      <select value={filters.workMode} onChange={(event) => setFilter({ workMode: event.target.value })} aria-label="Work mode"><option value="">Any work mode</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On-site</option></select>
+      <select value={filters.posted} onChange={(event) => setFilter({ posted: event.target.value })} aria-label="Posted"><option value="">Posted any time</option><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+      <label className="toggle"><input type="checkbox" checked={filters.hideLanguage} onChange={(event) => setFilter({ hideLanguage: event.target.checked })} />Hide German/Dutch-required</label>
+      <label className="toggle"><input type="checkbox" checked={filters.hideNoVisa} onChange={(event) => setFilter({ hideNoVisa: event.target.checked })} />Hide roles with no visa sponsorship</label>
+      <span className="muted filter-count">{leads.length === all.length ? pluralize(all.length, "lead") : `${leads.length} of ${all.length} leads`}</span>
+      {activeFilters > 0 && <button type="button" className="btn sm" onClick={() => setFilter({ ...EMPTY_FILTERS, sort: filters.sort })}>Clear {pluralize(activeFilters, "filter")}</button>}
     </div>
     {radar.error && <p className="warn-box">{radar.error}</p>}
     {leads.length
