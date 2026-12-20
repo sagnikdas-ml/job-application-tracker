@@ -6,7 +6,7 @@ const MAX_CHARS = 6_000_000;
 
 /** Browser-side fetcher: the Worker relays the request (no CORS), the browser does the parsing. */
 export const relayFetch: Fetcher = async (url, init = {}) => {
-  const response = await fetch("/api/relay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, headers: init.headers || {} }) });
+  const response = await fetch("/api/relay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, headers: init.headers || {}, method: init.method, body: init.body }) });
   const text = await response.text();
   if (!response.ok) {
     const upstream = response.headers.get("x-upstream-status");

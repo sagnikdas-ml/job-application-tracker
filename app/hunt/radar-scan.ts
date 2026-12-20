@@ -37,7 +37,7 @@ export async function runRadarScan(radar: RadarSnapshot, onProgress?: (done: num
   await pool(boards, 4, async (board) => {
     let leads: ReturnType<typeof scoreJobs> = [];
     let error = "";
-    try { leads = scoreJobs(await fetchBoard(board.provider as Provider, board.slug, board.company, relayFetch), board.provider, board.slug, settings); report.boardsScanned += 1; }
+    try { leads = scoreJobs(await fetchBoard(board.provider as Provider, board.slug, board.company, relayFetch, settings.keywords), board.provider, board.slug, settings); report.boardsScanned += 1; }
     catch (cause) { error = message(cause); report.errors.push({ source: board.company, error }); }
     try {
       const saved = await api<{ newLeads: number }>("/api/radar", { action: "saveBoardScan", boardId: board.id, leads, error });

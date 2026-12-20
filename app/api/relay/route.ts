@@ -5,7 +5,9 @@ import { assertPublicUrl } from "../../../lib/job-sources";
 export const dynamic = "force-dynamic";
 
 const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
-const FORWARDED_HEADERS = ["accept", "x-api-key"];
+const FORWARDED_HEADERS = ["accept", "x-api-key", "content-type"];
+/** Job-search APIs that only answer POST requests (a JSON search body, never credentials). */
+const POST_HOSTS = /\.myworkdayjobs\.com$/i;
 
 /**
  * Fetches a public job page or job-board API for the signed-in owner and streams the body back untouched.
@@ -22,8 +24,10 @@ export async function POST(request: Request) {
   for (const [name, value] of Object.entries(requested)) {
     if (FORWARDED_HEADERS.includes(name.toLowerCase()) && typeof value === "string") headers[name] = value;
   }
+  const post = body?.method === "POST";
+  if (post && (!POST_HOSTS.test(url.hostname) || typeof body?.body !== "string" || body.body.length > 4_000)) return json({ error: "POST is only relayed to job-search APIs" }, 400);
   try {
-    const upstream = await fetch(url.toString(), { headers, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+    const upstream = await fetch(url.toString(), { method: post ? "POST" : "GET", body: post ? body.body as string : undefined, headers, redirect: "follow", signal: AbortSignal.timeout(15_000) });
     return new Response(upstream.body, { status: upstream.ok ? 200 : 502, headers: { ...NO_STORE, "Content-Type": upstream.headers.get("content-type") || "text/plain", "X-Upstream-Status": String(upstream.status) } });
   } catch (error) {
     return json({ error: error instanceof Error && error.name === "TimeoutError" ? "Timed out" : "Could not reach that site" }, 502);
