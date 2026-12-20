@@ -1,13 +1,75 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { parseDaadImport } from "../../lib/job-sources";
+import { DAAD_PHD_FEED, scorePhd } from "../../lib/phd";
 import { useWorkspace } from "./context";
+import { api } from "./store";
 import { Leads } from "./discover";
 import { formatDateTime, pluralize } from "./model";
 import { Avatar, Empty, Flag, Icon, Segmented } from "./ui";
 
 type Tab = "new" | "saved" | "sources";
 const COUNTRY_CHOICES = ["Germany", "Switzerland", "United States", "Netherlands", "Denmark", "Sweden", "Norway", "Austria", "Finland", "Belgium", "Luxembourg", "France", "Ireland", "United Kingdom", "Canada", "Europe"];
+
+/**
+ * DAAD blocks requests from servers, so the browser brings DAAD pages in: the bookmarklet, clicked on a DAAD page,
+ * opens #/phd/import here and hands over the page's HTML with postMessage; this page parses, matches and saves it.
+ */
+function bookmarklet(origin: string) {
+  const code = `(()=>{const o=${JSON.stringify(origin)},h=document.documentElement.outerHTML,u=location.href,w=window.open(o+"/#/phd/import");addEventListener("message",e=>{if(e.origin===o&&e.data==="hunt-import-ready")w.postMessage({type:"hunt-import",url:u,html:h},o)})})()`;
+  return `javascript:${encodeURIComponent(code)}`;
+}
+
+function BookmarkletLink() {
+  const ref = useRef<HTMLAnchorElement>(null);
+  // React refuses javascript: links in JSX, so the address is set directly.
+  useEffect(() => { ref.current?.setAttribute("href", bookmarklet(window.location.origin)); }, []);
+  return <a ref={ref} className="btn sm bookmarklet" onClick={(event) => event.preventDefault()} title="Drag me to your bookmarks bar"><Icon name="graduation" size={14} />Send to hunt</a>;
+}
+
+function DaadImport() {
+  const { radar, navigate } = useWorkspace();
+  const [status, setStatus] = useState<{ found: number; matched: number; added: number; url: string } | null>(null);
+  const [error, setError] = useState("");
+  const settings = radar.state?.phd;
+  const latest = useRef({ radar, settings });
+  useEffect(() => { latest.current = { radar, settings }; });
+  const ready = Boolean(settings);
+  useEffect(() => {
+    if (!ready) return;
+    let handled = false;
+    async function receive(event: MessageEvent) {
+      const data = event.data as { type?: string; url?: string; html?: string } | null;
+      if (data?.type !== "hunt-import" || typeof data.html !== "string" || typeof data.url !== "string") return;
+      let host = "";
+      try { host = new URL(event.origin).hostname; } catch { /* ignore */ }
+      if (!/(?:^|\.)daad\.de$/i.test(host)) { setError("Only DAAD pages can be imported this way."); return; }
+      if (handled) return;
+      handled = true;
+      const { radar: current, settings: phd } = latest.current;
+      const jobs = parseDaadImport(data.url, data.html);
+      const leads = phd ? scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phd) : [];
+      try {
+        const saved = leads.length ? await api<{ newLeads: number }>("/api/radar", { action: "saveBoardScan", leads }) : { newLeads: 0 };
+        setStatus({ found: jobs.length, matched: leads.length, added: saved.newLeads, url: data.url });
+        await current.load();
+      } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't save the positions"); }
+    }
+    window.addEventListener("message", receive);
+    // Tell the DAAD tab this page is ready (the message carries nothing private).
+    window.opener?.postMessage("hunt-import-ready", "*");
+    return () => window.removeEventListener("message", receive);
+  }, [ready]);
+  return <section className="card import-card">
+    <div className="card-head"><div><h2>Import from DAAD</h2>
+      {error ? <p className="error">{error}</p>
+        : !status ? <p>Waiting for a DAAD page… Open the <a href="https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/" target="_blank" rel="noreferrer">PhDGermany database</a>, search, and click <b>Send to hunt</b> in your bookmarks bar.</p>
+        : <p>Read {pluralize(status.found, "position")} from DAAD. {pluralize(status.matched, "position")} matched your profile and funding filter, {status.added} of them new.{status.found === 0 ? " If the page lists positions, scroll so they load, then click the bookmark again." : ""}</p>}
+    </div></div>
+    <div className="row-actions"><button type="button" className="btn primary" onClick={() => navigate("phd", "")}>See PhD positions</button></div>
+  </section>;
+}
 
 function Sources() {
   const { radar } = useWorkspace();
@@ -37,6 +99,10 @@ function Sources() {
         <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Name (optional)" aria-label="Feed name" />
         <button type="submit" className="btn primary">Add feed</button>
       </form>
+      <div className="daad-import">
+        <div><b>DAAD from your browser</b><span>DAAD blocks automated requests, so bring its positions in yourself: drag this button to your bookmarks bar, open the <a href="https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/" target="_blank" rel="noreferrer">PhDGermany database</a>, search (for example “machine learning”), and click the bookmark. The positions on that page, or the one offer you&apos;re viewing, are matched and added here.</span></div>
+        <BookmarkletLink />
+      </div>
       {feeds.length ? <ul className="board-list">{feeds.map((feed) => <li key={feed.id} data-paused={!feed.enabled}>
         <Avatar name={feed.company} size={28} />
         <div><b>{feed.company}</b><span>Feed · {feed.lastScannedAt ? `checked ${formatDateTime(feed.lastScannedAt)}` : "not checked yet"}</span>{feed.lastError && <span className="error">{feed.lastError.slice(0, 90)}</span>}</div>
@@ -67,6 +133,7 @@ export default function Phd() {
   const { radar, route, navigate } = useWorkspace();
   const tab: Tab = (["new", "saved", "sources"] as Tab[]).includes(route.sub as Tab) ? route.sub as Tab : "new";
   const leads = radar.state?.phdLeads || [];
+  if (route.sub === "import") return <div className="page discover"><header className="page-head row"><div><h1>PhD positions</h1></div></header><DaadImport /></div>;
   const minScore = radar.state?.phd.minScore ?? 0;
   return <div className="page discover">
     <header className="page-head row">
