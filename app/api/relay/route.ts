@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   const post = body?.method === "POST";
   if (post && (!POST_HOSTS.test(url.hostname) || typeof body?.body !== "string" || body.body.length > 4_000)) return json({ error: "POST is only relayed to job-search APIs" }, 400);
   try {
-    const upstream = await fetch(url.toString(), { method: post ? "POST" : "GET", body: post ? body.body as string : undefined, headers, redirect: "follow", signal: AbortSignal.timeout(45_000) /* covers the whole body: big boards (Stripe, Helsing) take a while to stream */ });
+    const upstream = await fetch(url.toString(), { method: post ? "POST" : "GET", body: post ? body.body as string : undefined, headers, redirect: "follow", signal: AbortSignal.timeout(90_000) /* covers the whole body: big boards (Stripe, Helsing) take a while to stream */ });
     // Buffer the body and send it as one chunk. Streaming it through chunk by chunk costs Worker CPU per chunk,
     // and on the free plan a large board could hit the CPU limit mid-stream, which cut the body off.
     const buffer = await upstream.arrayBuffer();

@@ -455,6 +455,7 @@ export async function fetchText(url: string, init: RequestInit = {}, timeoutMs =
 }
 
 export async function fetchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText, terms: string[] = DEFAULT_SEARCH_TERMS) {
+  if (provider === "feed" && DAAD_FEED.test(slug)) return fetchDaad(slug, company, fetcher);
   if (SEARCH_PROVIDERS.includes(provider)) return searchBoard(provider, slug, company, fetcher, terms);
   const full = async () => parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug)));
   let firstError: unknown;
@@ -467,6 +468,51 @@ export async function fetchBoard(provider: Provider, slug: string, company: stri
   if (provider === "greenhouse") return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug).replace("?content=true", "")));
   if (provider === "ashby") return parseAshbyCompact(slug, company, await fetcher(ASHBY_GRAPHQL, { method: "POST", body: ashbyCompactQuery(slug), headers: { "Content-Type": "application/json", Accept: "application/json" } }));
   throw firstError;
+}
+
+// ---------- DAAD PhDGermany ----------
+
+const DAAD_FEED = /\/\/api\.daad\.de\/api\/feeds\/rss\//i;
+const DAAD_SEARCH = "https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/";
+
+/** "university-of-hamburg" → "University of Hamburg" */
+const titleCaseSlug = (slug: string) => slug.split("-").filter(Boolean).map((word, index) => index > 0 && /^(?:of|for|and|the|in|an|der|die|das|für|und)$/.test(word) ? word : word[0].toUpperCase() + word.slice(1)).join(" ");
+
+/** PhD offers linked from DAAD's PhDGermany search page (detail links look like …/phd-germany/detail/<institution>-<id>/?phd-id=<id>). */
+export function parseDaadPage(html: string): RawJob[] {
+  const jobs = new Map<string, RawJob>();
+  for (const match of html.matchAll(/<a\b[^>]*href="([^"]*\/phd-germany\/detail\/([a-z0-9-]+?)-(\d+)\/?(?:\?[^"]*)?)"[^>]*>([\s\S]{0,1500}?)<\/a>/gi)) {
+    const [, href, institution, id, inner] = match;
+    let title = htmlToText(inner).replace(/\s+/g, " ").trim();
+    // A card that wraps several lines: the longest line is the position's title.
+    if (title.length > 200) title = htmlToText(inner).split("\n").map((line) => line.trim()).sort((a, b) => b.length - a.length)[0]?.slice(0, 200) || "";
+    if (title.length < 8 || jobs.has(id)) continue;
+    const after = htmlToText(html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1200)).slice(0, 400);
+    const url = new URL(decodeEntities(href), DAAD_SEARCH).toString();
+    jobs.set(id, { externalId: id, company: titleCaseSlug(institution), title, location: "Germany", country: "Germany", url, postedAt: "", description: `${htmlToText(inner)}\n${after}` });
+  }
+  return [...jobs.values()];
+}
+
+/** DAAD's RSS feed first; when it fails or is empty (503 since Dec 2026), the offers listed on the PhDGermany search page. */
+async function fetchDaad(feedUrl: string, company: string, fetcher: Fetcher): Promise<RawJob[]> {
+  let feedError = "";
+  try {
+    const jobs = parseFeed(feedUrl, company, await fetcher(feedUrl));
+    if (jobs.length) return jobs;
+    feedError = "feed is empty";
+  } catch (error) { feedError = error instanceof Error ? error.message : String(error); }
+  const pages = [DAAD_SEARCH, `${DAAD_SEARCH}?sorting=created`, feedUrl.replace("/en/", "/de/")];
+  const errors: string[] = [];
+  for (const url of pages) {
+    try {
+      const body = await fetcher(url);
+      const jobs = url.includes("api.daad.de") ? parseFeed(url, company, body) : parseDaadPage(body);
+      if (jobs.length) return jobs;
+      errors.push(`${url.includes("api.") ? "German feed" : "search page"}: no positions found`);
+    } catch (error) { errors.push(`${url.includes("api.") ? "German feed" : "search page"}: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+  throw new Error(`DAAD feed: ${feedError}; ${errors.slice(0, 2).join("; ")}`);
 }
 
 const ASHBY_GRAPHQL = "https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams";
