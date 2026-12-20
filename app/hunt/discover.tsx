@@ -44,7 +44,10 @@ export function Leads({ state: wanted, pool = "jobs" }: { state: "new" | "saved"
     o: () => { if (current) window.open(current.url, "_blank", "noopener"); },
   });
 
-  const last = radar.state?.lastScan;
+  // The PhD page scans only PhD sources; its "last scan" is the newer of that and the full scan (which includes them).
+  const full = radar.state?.lastScan;
+  const own = radar.state?.phdLastScan;
+  const last = pool === "phd" && own?.at && (!full?.at || own.at > full.at) ? own : full;
   return <>
     <div className="toolbar">
       <div className="toolbar-filters">
@@ -54,7 +57,7 @@ export function Leads({ state: wanted, pool = "jobs" }: { state: "new" | "saved"
       </div>
       {wanted === "new" && <div className="scan-box">
         <span className="muted">{radar.scanning ? `Scanning ${radar.scanning}` : last?.at ? `Last scan ${ago(last.at) === "today" ? "today" : `${ago(last.at)} ago`}${last.trigger === "scheduled" ? " (daily 10:00 scan)" : ""}${last.errors.length ? ` · ${last.errors.length} sources failed` : ""}` : "Not scanned yet"}</span>
-        <button type="button" className="btn" onClick={() => void radar.scan()} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
+        <button type="button" className="btn" onClick={() => void radar.scan("manual", pool === "phd" ? "phd" : "all")} title={pool === "phd" ? "Checks only the PhD sources (DAAD and university feeds)" : "Checks every company board and feed"} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
       </div>}
     </div>
     <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} kind={pool} />
