@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { StartupContact } from "../../lib/funding";
 import type { JobBoard, JobLead } from "../../lib/types";
 import { runRadarScan } from "./radar-scan";
 import { api, type Notify } from "./store";
@@ -8,13 +9,15 @@ import { api, type Notify } from "./store";
 export type RadarSettings = { keywords: string[]; excludeTitle: string[]; countries: string[]; remoteEurope: boolean; publicFeeds: boolean; minScore: number };
 export type ScanReport = { boardsScanned: number; feedsScanned: number; matched: number; newLeads: number; errors: { source: string; error: string }[]; at?: string; trigger?: string };
 export type RadarState = { leads: JobLead[]; boards: JobBoard[]; settings: RadarSettings; lastScan: ScanReport | null; phdLastScan: ScanReport | null; suggested: { group: string; total: number; missing: string[] }[]; report?: ScanReport;
-  phdLeads: JobLead[]; phdFeeds: JobBoard[]; phd: PhdSettings; phdSuggested: number };
+  phdLeads: JobLead[]; phdFeeds: JobBoard[]; phd: PhdSettings; phdSuggested: number;
+  fundingLeads: JobLead[]; fundingFeeds: JobBoard[]; funding: FundingSettings; fundingContacts: Record<string, StartupContact>; fundingLastScan: ScanReport | null; fundingSuggested: number };
+export type FundingSettings = { enabled: boolean; months: number; aiOnly: boolean };
 export type PhdSettings = { enabled: boolean; countries: string[]; minScore: number; searchTerms: string[]; industry: boolean; fundedOnly: boolean };
 
 /** Job leads and PhD leads live in separate lists; triage updates whichever holds the lead. */
 function withLeadState(state: RadarState, id: string, next: JobLead["state"]): RadarState {
   const update = (list: JobLead[]) => list.map((entry) => entry.id === id ? { ...entry, state: next } : entry);
-  return { ...state, leads: update(state.leads), phdLeads: update(state.phdLeads || []) };
+  return { ...state, leads: update(state.leads), phdLeads: update(state.phdLeads || []), fundingLeads: update(state.fundingLeads || []) };
 }
 
 const SCAN_EVERY_MS = 20 * 3_600_000;
@@ -58,16 +61,16 @@ export function useRadar(notify: Notify, enabled: boolean) {
     }
   }, [notify]);
 
-  const scan = useCallback(async (trigger: "manual" | "auto" = "manual", scope: "all" | "phd" = "all") => {
+  const scan = useCallback(async (trigger: "manual" | "auto" = "manual", scope: "all" | "phd" | "funding" = "all") => {
     const snapshot = state || await api<RadarState>("/api/radar").catch(() => null);
-    const sources = scope === "phd" ? snapshot?.phdFeeds : snapshot?.boards;
-    if (!snapshot || !sources?.some((board) => board.enabled)) { if (trigger === "manual") notify(scope === "phd" ? "Add a PhD source under PhD → Sources first" : "Add a company board in Discover → Sources first"); return; }
+    const sources = scope === "phd" ? snapshot?.phdFeeds : scope === "funding" ? snapshot?.fundingFeeds : snapshot?.boards;
+    if (!snapshot || !sources?.some((board) => board.enabled)) { if (trigger === "manual") notify(scope === "phd" ? "Add a PhD source under PhD → Sources first" : scope === "funding" ? "Add a news feed under Funding → Sources first" : "Add a company board in Discover → Sources first"); return; }
     setScanning("Starting…");
     try {
       const report = await runRadarScan(snapshot, (done, total) => setScanning(`${done}/${total}`), scope);
       const next = await api<RadarState>("/api/radar", { action: "finishScan", report, trigger, scope });
       setState(next);
-      if (trigger === "manual" || report.newLeads) notify(report.newLeads ? `Found ${report.newLeads} new ${report.newLeads === 1 ? "lead" : "leads"}` : "Scan done — nothing new since last time");
+      if (trigger === "manual" || report.newLeads) notify(report.newLeads ? `Found ${report.newLeads} new ${scope === "funding" ? (report.newLeads === 1 ? "funded startup" : "funded startups") : report.newLeads === 1 ? "lead" : "leads"}` : "Scan done — nothing new since last time");
     } catch (cause) { if (trigger === "manual") notify(cause instanceof Error ? cause.message : "Scan failed"); }
     finally { setScanning(""); }
   }, [notify, state]);
