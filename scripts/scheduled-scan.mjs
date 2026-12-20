@@ -6,7 +6,7 @@ import { runScan } from "../lib/scan-run.ts";
 
 const base = (process.env.APP_URL || "https://jobtracker.sagnikdas.com").replace(/\/+$/, "");
 const password = process.env.PORTAL_PASSWORD;
-if (!password) { console.error("PORTAL_PASSWORD is not set"); process.exit(1); }
+if (!password) { console.log("::warning::The PORTAL_PASSWORD repository secret is not set, so the daily scan was skipped."); process.exit(0); }
 
 const login = await fetch(`${base}/api/auth`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
 if (!login.ok) { console.error(`Login failed: HTTP ${login.status}`); process.exit(1); }
