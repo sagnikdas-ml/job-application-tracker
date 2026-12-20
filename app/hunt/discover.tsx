@@ -53,7 +53,7 @@ function Leads({ state: wanted }: { state: "new" | "saved" }) {
         <Segmented label="Sort" value={filters.sort} onChange={(value) => setFilter({ sort: value })} options={[{ id: "fit", label: <span className="seg-icon" title="Best fit first"><Icon name="star" size={14} />Fit</span> }, { id: "newest", label: <span className="seg-icon" title="Newest first"><Icon name="clock" size={14} />New</span> }]} />
       </div>
       {wanted === "new" && <div className="scan-box">
-        <span className="muted">{radar.scanning ? `Scanning ${radar.scanning}` : last?.at ? `Last scan ${ago(last.at) === "today" ? "today" : `${ago(last.at)} ago`}${last.errors.length ? ` · ${last.errors.length} sources failed` : ""}` : "Not scanned yet"}</span>
+        <span className="muted">{radar.scanning ? `Scanning ${radar.scanning}` : last?.at ? `Last scan ${ago(last.at) === "today" ? "today" : `${ago(last.at)} ago`}${last.trigger === "scheduled" ? " (daily 10:00 scan)" : ""}${last.errors.length ? ` · ${last.errors.length} sources failed` : ""}` : "Not scanned yet"}</span>
         <button type="button" className="btn" onClick={() => void radar.scan()} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
       </div>}
     </div>
