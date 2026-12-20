@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   const post = body?.method === "POST";
   if (post && (!POST_HOSTS.test(url.hostname) || typeof body?.body !== "string" || body.body.length > 4_000)) return json({ error: "POST is only relayed to job-search APIs" }, 400);
   try {
-    const upstream = await fetch(url.toString(), { method: post ? "POST" : "GET", body: post ? body.body as string : undefined, headers, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+    const upstream = await fetch(url.toString(), { method: post ? "POST" : "GET", body: post ? body.body as string : undefined, headers, redirect: "follow", signal: AbortSignal.timeout(45_000) /* covers the whole body: big boards (Stripe, Helsing) take a while to stream */ });
     return new Response(upstream.body, { status: upstream.ok ? 200 : 502, headers: { ...NO_STORE, "Content-Type": upstream.headers.get("content-type") || "text/plain", "X-Upstream-Status": String(upstream.status) } });
   } catch (error) {
     return json({ error: error instanceof Error && error.name === "TimeoutError" ? "Timed out" : "Could not reach that site" }, 502);

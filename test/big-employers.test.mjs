@@ -88,3 +88,22 @@ test("suggested boards are valid and grouped", () => {
   for (const name of ["SAP", "BMW Group", "Audi", "Siemens", "Microsoft", "Amazon / AWS", "NVIDIA"]) assert.ok(SUGGESTED_BOARDS.some((board) => board.company === name), name);
   assert.equal(new Set(SUGGESTED_BOARDS.map((board) => `${board.provider}:${board.slug}`.toLowerCase())).size, SUGGESTED_BOARDS.length);
 });
+
+test("Eightfold falls back to the PCSX search API when v2 is refused", async () => {
+  const urls = [];
+  const fetcher = async (url) => {
+    urls.push(url);
+    if (url.includes("/api/apply/v2/")) throw new Error("HTTP 403");
+    return JSON.stringify({ status: 200, data: { positions: [{ id: 1970, name: "Applied Scientist", locations: ["Dublin, Ireland"], postedTs: 1766000000, positionUrl: "/careers/job/1970" }] } });
+  };
+  const jobs = await searchBoard("eightfold", "apply.careers.microsoft.com|microsoft.com", "Microsoft", fetcher, ["ai", "data"]);
+  assert.deepEqual([jobs[0].country, jobs[0].url], ["Ireland", "https://apply.careers.microsoft.com/careers/job/1970"]);
+  assert.equal(urls.filter((url) => url.includes("/api/pcsx/search")).length, 2);
+});
+
+test("a Greenhouse body cut off mid-stream falls back to the compact listing", async () => {
+  const { fetchBoard } = await import("../lib/job-sources.ts");
+  const fetcher = async (url) => url.includes("content=true") ? '{"jobs":[{"id":1,"title":"Da' : JSON.stringify({ jobs: [{ id: 1, title: "Data Engineer", location: { name: "Berlin" }, absolute_url: "https://x" }] });
+  const jobs = await fetchBoard("greenhouse", "stripe", "Stripe", fetcher);
+  assert.equal(jobs[0].country, "Germany");
+});
