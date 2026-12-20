@@ -432,6 +432,13 @@ export function parseJobPostingHtml(html: string, pageUrl: string): ImportedJob 
 // ---------- fetching ----------
 
 const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
+/** DAAD refuses requests that don't look like a browser (403/503), so its pages get browser headers (Sagnik's choice, Dec 2026). */
+export function requestHeadersFor(url: string): Record<string, string> {
+  let host = "";
+  try { host = new URL(url).hostname; } catch { /* keep empty */ }
+  if (/(?:^|\.)daad\.de$/i.test(host)) return { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9,de;q=0.8" };
+  return { "User-Agent": USER_AGENT, Accept: "application/json, text/html, application/xml;q=0.9, */*;q=0.8" };
+}
 
 export class ResponseTooLargeError extends Error {}
 /** Fetches a URL as text. Server code uses fetchText; the browser passes a fetcher that goes through the Worker relay. */
@@ -443,7 +450,7 @@ export async function fetchText(url: string, init: RequestInit = {}, timeoutMs =
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...init, headers: { "User-Agent": USER_AGENT, Accept: "application/json, text/html, application/xml;q=0.9, */*;q=0.8", ...(init.headers || {}) }, redirect: "follow", signal: controller.signal });
+    const response = await fetch(url, { ...init, headers: { ...requestHeadersFor(url), ...(init.headers || {}) }, redirect: "follow", signal: controller.signal });
     const text = await response.text();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (text.length > maxChars) throw new ResponseTooLargeError(`Response too large (${Math.round(text.length / 1e6)} MB)`);
