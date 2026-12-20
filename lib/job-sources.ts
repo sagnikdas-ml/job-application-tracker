@@ -134,9 +134,12 @@ function workdayParts(slug: string) {
   const [tenant, pod] = tenantHost.split(".");
   return { host: `https://${tenant}.${pod}.myworkdayjobs.com`, tenant, site: site || "" };
 }
+// Career sites that moved: boards saved under the old host keep working.
+const EIGHTFOLD_HOSTS: Record<string, string> = { "jobs.siemens.com": "siemens.eightfold.ai" };
 function splitHostSlug(slug: string) {
-  const [host, domain = ""] = slug.split("|");
-  return { host: host.replace(/\/+$/, ""), domain };
+  const [rawHost, domain = ""] = slug.split("|");
+  const host = rawHost.replace(/\/+$/, "").toLowerCase();
+  return { host: EIGHTFOLD_HOSTS[host] || host, domain };
 }
 
 /** One keyword search on a large employer's career site. Workday's search is the only one that needs a POST. */
@@ -414,15 +417,34 @@ export async function fetchText(url: string, init: RequestInit = {}, timeoutMs =
 
 export async function fetchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText, terms: string[] = DEFAULT_SEARCH_TERMS) {
   if (SEARCH_PROVIDERS.includes(provider)) return searchBoard(provider, slug, company, fetcher, terms);
-  try {
-    return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug)));
-  } catch (error) {
-    // Very large Greenhouse boards (Anthropic, Stripe…) exceed 5 MB with descriptions included:
-    // fall back to the compact listing, so roles are still found and scored on title and location.
-    // A body cut off mid-stream fails to parse (SyntaxError): the compact listing is small enough to arrive whole.
-    if (provider !== "greenhouse" || !(error instanceof ResponseTooLargeError || error instanceof SyntaxError)) throw error;
-    return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug).replace("?content=true", "")));
-  }
+  const full = async () => parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug)));
+  let firstError: unknown;
+  try { return await full(); } catch (error) { firstError = error; }
+  // A body cut off on the way fails to parse (SyntaxError): try once more before falling back.
+  if (firstError instanceof SyntaxError) { try { return await full(); } catch (error) { firstError = error; } }
+  if (!(firstError instanceof SyntaxError || firstError instanceof ResponseTooLargeError)) throw firstError;
+  // Boards with descriptions can be many MB (Stripe, OpenAI, GetYourGuide): fall back to a compact listing,
+  // so roles are still found and scored on title and location.
+  if (provider === "greenhouse") return parseBoard(provider, slug, company, await fetcher(boardUrl(provider, slug).replace("?content=true", "")));
+  if (provider === "ashby") return parseAshbyCompact(slug, company, await fetcher(ASHBY_GRAPHQL, { method: "POST", body: ashbyCompactQuery(slug), headers: { "Content-Type": "application/json", Accept: "application/json" } }));
+  throw firstError;
+}
+
+const ASHBY_GRAPHQL = "https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams";
+export function ashbyCompactQuery(slug: string) {
+  return JSON.stringify({
+    operationName: "ApiJobBoardWithTeams",
+    variables: { organizationHostedJobsPageName: slug },
+    query: "query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) { jobBoard: jobBoardWithTeams(organizationHostedJobsPageName: $organizationHostedJobsPageName) { jobPostings { id title locationName workplaceType secondaryLocations { locationName } } } }",
+  });
+}
+/** Ashby's job-board page data: titles and locations only, a few KB even for large boards. */
+export function parseAshbyCompact(slug: string, company: string, body: string): RawJob[] {
+  return arr(obj(obj(obj(JSON.parse(body)).data).jobBoard).jobPostings).map((raw) => {
+    const job = obj(raw);
+    const locations = [str(job.locationName), ...arr(job.secondaryLocations).map((entry) => str(obj(entry).locationName))].filter(Boolean);
+    return { externalId: str(job.id), company, title: str(job.title), location: locations.join("; "), country: normalizeCountry("", locations[0] || ""), url: `https://jobs.ashbyhq.com/${slug}/${str(job.id)}`, postedAt: "", description: "", remote: str(job.workplaceType) === "Remote" };
+  }).filter((job) => job.externalId && job.title);
 }
 
 /** Searches a large employer once per keyword and merges the hits. Fails only if every search fails. */

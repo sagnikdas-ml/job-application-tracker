@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
 const FORWARDED_HEADERS = ["accept", "x-api-key", "content-type"];
 /** Job-search APIs that only answer POST requests (a JSON search body, never credentials). */
-const POST_HOSTS = /\.myworkdayjobs\.com$/i;
+const POST_HOSTS = /(?:\.myworkdayjobs\.com|^jobs\.ashbyhq\.com)$/i;
 
 /**
  * Fetches a public job page or job-board API for the signed-in owner and streams the body back untouched.
@@ -28,7 +28,10 @@ export async function POST(request: Request) {
   if (post && (!POST_HOSTS.test(url.hostname) || typeof body?.body !== "string" || body.body.length > 4_000)) return json({ error: "POST is only relayed to job-search APIs" }, 400);
   try {
     const upstream = await fetch(url.toString(), { method: post ? "POST" : "GET", body: post ? body.body as string : undefined, headers, redirect: "follow", signal: AbortSignal.timeout(45_000) /* covers the whole body: big boards (Stripe, Helsing) take a while to stream */ });
-    return new Response(upstream.body, { status: upstream.ok ? 200 : 502, headers: { ...NO_STORE, "Content-Type": upstream.headers.get("content-type") || "text/plain", "X-Upstream-Status": String(upstream.status) } });
+    // Buffer the body and send it as one chunk. Streaming it through chunk by chunk costs Worker CPU per chunk,
+    // and on the free plan a large board could hit the CPU limit mid-stream, which cut the body off.
+    const buffer = await upstream.arrayBuffer();
+    return new Response(buffer, { status: upstream.ok ? 200 : 502, headers: { ...NO_STORE, "Content-Type": upstream.headers.get("content-type") || "text/plain", "Content-Length": String(buffer.byteLength), "X-Upstream-Status": String(upstream.status) } });
   } catch (error) {
     return json({ error: error instanceof Error && error.name === "TimeoutError" ? "Timed out" : "Could not reach that site" }, 502);
   }
