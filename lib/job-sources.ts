@@ -143,7 +143,7 @@ function splitHostSlug(slug: string) {
 }
 
 /** One keyword search on a large employer's career site. Workday's search is the only one that needs a POST. */
-export function searchUrl(provider: Provider, slug: string, term: string, offset = 0, variant: "default" | "pcsx" = "default"): { url: string; init?: { method: "POST"; body: string; headers: Record<string, string> } } {
+export function searchUrl(provider: Provider, slug: string, term: string, offset = 0, variant: "default" | "pcsx" | "basic" = "default"): { url: string; init?: { method: "POST"; body: string; headers: Record<string, string> } } {
   switch (provider) {
     case "workday": {
       const { host, tenant, site } = workdayParts(slug);
@@ -154,6 +154,7 @@ export function searchUrl(provider: Provider, slug: string, term: string, offset
     case "eightfold": {
       const { host, domain } = splitHostSlug(slug);
       // Newer Eightfold sites (Microsoft, Siemens…) only serve the PCSX search API; older ones the v2 API.
+      if (variant === "basic") return { url: `https://${host}/api/apply/v2/jobs?${new URLSearchParams({ domain, query: term, start: String(offset), num: "10" })}` };
       if (variant === "pcsx") return { url: `https://${host}/api/pcsx/search?${new URLSearchParams({ domain, query: term, location: "", start: String(offset), sort_by: "relevance" })}` };
       return { url: `https://${host}/api/apply/v2/jobs?${new URLSearchParams({ domain, query: term, start: String(offset), num: "50", sort_by: "relevance" })}` };
     }
@@ -447,27 +448,41 @@ export function parseAshbyCompact(slug: string, company: string, body: string): 
   }).filter((job) => job.externalId && job.title);
 }
 
-/** Searches a large employer once per keyword and merges the hits. Fails only if every search fails. */
-export async function searchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText, terms: string[] = DEFAULT_SEARCH_TERMS) {
+type SearchVariant = "default" | "pcsx" | "basic";
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Searches a large employer once per keyword and merges the hits. Fails only if every search fails.
+ * Eightfold sites differ in which search API they serve, so the first search tries each until one answers,
+ * and Eightfold is searched gently (fewer keywords, a pause between them) because it rate-limits (HTTP 429).
+ */
+export async function searchBoard(provider: Provider, slug: string, company: string, fetcher: Fetcher = fetchText, terms: string[] = DEFAULT_SEARCH_TERMS, pause: (ms: number) => Promise<void> = sleep) {
   const jobs = new Map<string, RawJob>();
-  const queries = [...new Set((terms.length ? terms : DEFAULT_SEARCH_TERMS).map((term) => term.trim()).filter(Boolean))].slice(0, MAX_SEARCH_TERMS);
+  const gentle = provider === "eightfold";
+  const queries = [...new Set((terms.length ? terms : DEFAULT_SEARCH_TERMS).map((term) => term.trim()).filter(Boolean))].slice(0, gentle ? 4 : MAX_SEARCH_TERMS);
+  let variants: SearchVariant[] = gentle ? ["default", "pcsx", "basic"] : ["default"];
   let lastError: unknown = null;
   let succeeded = 0;
-  let variant: "default" | "pcsx" = "default";
-  for (const term of queries) {
-    try {
-      if (provider === "eightfold" && !succeeded && variant === "default") {
-        try {
-          const request = searchUrl(provider, slug, term);
-          for (const job of parseBoard(provider, slug, company, await fetcher(request.url, request.init))) if (!jobs.has(job.externalId)) jobs.set(job.externalId, job);
-          succeeded += 1;
-          continue;
-        } catch { variant = "pcsx"; }
+  const run = async (term: string, variant: SearchVariant) => {
+    const request = searchUrl(provider, slug, term, 0, variant);
+    for (let attempt = 0; ; attempt += 1) {
+      try { return parseBoard(provider, slug, company, await fetcher(request.url, request.init)); }
+      catch (error) {
+        if (attempt >= 2 || !(error instanceof Error && /HTTP 429/.test(error.message))) throw error;
+        await pause(2000 * (attempt + 1));
       }
-      const request = searchUrl(provider, slug, term, 0, variant);
-      for (const job of parseBoard(provider, slug, company, await fetcher(request.url, request.init))) if (!jobs.has(job.externalId)) jobs.set(job.externalId, job);
-      succeeded += 1;
-    } catch (error) { lastError = error; }
+    }
+  };
+  for (const [index, term] of queries.entries()) {
+    if (gentle && index) await pause(800);
+    for (const variant of variants) {
+      try {
+        for (const job of await run(term, variant)) if (!jobs.has(job.externalId)) jobs.set(job.externalId, job);
+        succeeded += 1;
+        variants = [variant];
+        break;
+      } catch (error) { lastError = error; }
+    }
   }
   if (!succeeded && lastError) throw lastError;
   if (provider === "workday") await enrichWorkday(slug, [...jobs.values()], fetcher);
