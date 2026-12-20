@@ -19,7 +19,7 @@ test("search requests: Workday is a JSON POST, the rest are GETs", () => {
   assert.equal(workday.init.method, "POST");
   assert.equal(JSON.parse(workday.init.body).searchText, "machine learning");
   assert.match(searchUrl("successfactors", "jobs.volkswagen-group.com/Audi", "data").url, /^https:\/\/jobs\.volkswagen-group\.com\/Audi\/search\/\?q=data/);
-  assert.match(searchUrl("eightfold", "jobs.siemens.com|siemens.com", "ai").url, /^https:\/\/jobs\.siemens\.com\/api\/apply\/v2\/jobs\?domain=siemens\.com&query=ai/);
+  assert.match(searchUrl("eightfold", "jobs.infineon.com|infineon.com", "ai").url, /^https:\/\/jobs\.infineon\.com\/api\/apply\/v2\/jobs\?domain=infineon\.com&query=ai/);
   assert.match(searchUrl("amazon", "amazon", "data engineer").url, /normalized_country_code%5B%5D=DEU/);
 });
 
@@ -106,4 +106,38 @@ test("a Greenhouse body cut off mid-stream falls back to the compact listing", a
   const fetcher = async (url) => url.includes("content=true") ? '{"jobs":[{"id":1,"title":"Da' : JSON.stringify({ jobs: [{ id: 1, title: "Data Engineer", location: { name: "Berlin" }, absolute_url: "https://x" }] });
   const jobs = await fetchBoard("greenhouse", "stripe", "Stripe", fetcher);
   assert.equal(jobs[0].country, "Germany");
+});
+
+test("cut-off bodies are retried, then large Ashby boards fall back to the compact job list", async () => {
+  const { fetchBoard } = await import("../lib/job-sources.ts");
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push(init?.method || "GET");
+    if (url.includes("api.ashbyhq.com")) return '{"jobs":[{"id":"1","title":"Da';
+    assert.match(JSON.parse(init.body).variables.organizationHostedJobsPageName, /getyourguide/);
+    return JSON.stringify({ data: { jobBoard: { jobPostings: [{ id: "a1", title: "Senior Data Scientist", locationName: "Berlin", secondaryLocations: [{ locationName: "Zurich" }] }] } } });
+  };
+  const jobs = await fetchBoard("ashby", "getyourguide", "GetYourGuide", fetcher);
+  assert.deepEqual(calls, ["GET", "GET", "POST"]);
+  assert.deepEqual([jobs[0].country, jobs[0].location, jobs[0].url], ["Germany", "Berlin; Zurich", "https://jobs.ashbyhq.com/getyourguide/a1"]);
+});
+
+test("Siemens boards use the moved Eightfold host", () => {
+  assert.match(searchUrl("eightfold", "jobs.siemens.com|siemens.com", "ai").url, /^https:\/\/siemens\.eightfold\.ai\/api\/apply\/v2\/jobs\?domain=siemens\.com/);
+});
+
+test("Eightfold: rate limits are retried after a pause, and the working search API is reused", async () => {
+  const urls = [];
+  let limited = 1;
+  const fetcher = async (url) => {
+    urls.push(url);
+    if (url.includes("/api/apply/v2/") && url.includes("sort_by")) throw new Error("HTTP 404");
+    if (url.includes("/api/pcsx/")) { if (limited-- > 0) throw new Error("HTTP 429"); return JSON.stringify({ data: { positions: [{ id: 1, name: "ML Engineer", locations: ["Munich, Germany"] }] } }); }
+    throw new Error("HTTP 404");
+  };
+  const pauses = [];
+  const jobs = await searchBoard("eightfold", "x.eightfold.ai|x.com", "X", fetcher, ["ai", "data", "ml"], async (ms) => { pauses.push(ms); });
+  assert.equal(jobs.length, 1);
+  assert.equal(urls.filter((url) => url.includes("sort_by=relevance") && url.includes("/v2/")).length, 1);
+  assert.ok(pauses.includes(2000));
 });
