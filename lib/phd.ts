@@ -7,7 +7,9 @@ import { EUROPE, type RawJob } from "./job-sources.ts";
  */
 
 export type PhdSettings = { enabled: boolean; countries: string[]; minScore: number; searchTerms: string[]; industry: boolean; fundedOnly: boolean };
-export const DEFAULT_PHD_SETTINGS: PhdSettings = { enabled: true, countries: ["Europe"], minScore: 35, searchTerms: ["PhD", "Doktorand"], industry: true, fundedOnly: true };
+/** Countries where PhD positions are paid employment or well-funded studentships. */
+export const FUNDED_PHD_COUNTRIES = ["Germany", "Switzerland", "United States", "Netherlands", "Denmark", "Sweden", "Norway", "Austria", "Finland", "Belgium", "Luxembourg"];
+export const DEFAULT_PHD_SETTINGS: PhdSettings = { enabled: true, countries: FUNDED_PHD_COUNTRIES, minScore: 35, searchTerms: ["PhD", "Doktorand"], industry: true, fundedOnly: true };
 
 export function phdSettings(stored: unknown): PhdSettings {
   const value = stored && typeof stored === "object" ? stored as Partial<PhdSettings> : {};
@@ -98,7 +100,8 @@ export function scorePhd(jobs: RawJob[], provider: string, source: string, setti
   const out = [];
   for (const job of jobs) {
     if (allPhd ? NOT_PHD.test(job.title) : !isPhdPosition(job.title, job.description)) continue;
-    const inCountry = countries.has(job.country) || (countries.has("Europe") && (EUROPE.has(job.country) || !job.country));
+    // A posting with no readable country is kept: the feeds themselves are chosen by country.
+    const inCountry = !job.country || countries.has(job.country) || (countries.has("Europe") && EUROPE.has(job.country));
     if (!inCountry) continue;
     const analysis = analyzePhd(job.title, job.description);
     if (analysis.deadline && Date.parse(analysis.deadline) + 86_400_000 < now) continue;
@@ -115,16 +118,18 @@ export function scorePhd(jobs: RawJob[], provider: string, source: string, setti
 }
 
 /** Feeds that publish only doctoral positions. */
-export const isPhdOnlyFeed = (url: string) => /\/\/api\.daad\.de\/api\/feeds\/rss\/[a-z]{2}\/phd\.xml/i.test(url);
+export const isPhdOnlyFeed = (url: string) => /\/\/api\.daad\.de\/api\/feeds\/rss\/[a-z]{2}\/phd\.xml|naturecareers\/jobsrss\/\?(?:.*&)?JobType=24\b/i.test(url);
 
 /** DAAD's PhDGermany database comes first: it lists doctoral positions across Germany, most with a pay grade and deadline. */
 export const DAAD_PHD_FEED = { name: "DAAD PhDGermany", url: "https://api.daad.de/api/feeds/rss/en/phd.xml" };
 
-/** PhD sources, DAAD first, then UK university job feeds (they post PhD studentships next to staff jobs). Add more in the PhD section. */
+/** PhD sources in well-funded countries, DAAD first. Nature Careers' PhD listings cover the US and Switzerland too. Add more in the PhD section. */
 export const SUGGESTED_PHD_FEEDS: { name: string; url: string }[] = [
   DAAD_PHD_FEED,
-  { name: "University of Leeds", url: "https://jobs.leeds.ac.uk/RSS/rss.aspx" },
-  { name: "University of Southampton", url: "https://jobs.soton.ac.uk/RSS" },
-  { name: "University of Surrey", url: "https://jobs.surrey.ac.uk/RSS/rss.aspx" },
-  { name: "Lancaster University", url: "https://hr-jobs.lancaster.ac.uk/RSS" },
+  { name: "Max Planck Society", url: "https://www.mpg.de/feeds/jobs.rss" },
+  { name: "Helmholtz Association", url: "https://helmholtz.de/en/xml-export-nature" },
+  { name: "Nature Careers · PhD positions", url: "https://www.nature.com/naturecareers/jobsrss/?JobType=24" },
+  { name: "Nature Careers · PhD in machine learning", url: "https://www.nature.com/naturecareers/jobsrss/?JobType=24&Keywords=machine+learning" },
 ];
+/** UK feeds suggested before Dec 2026; UK studentships pay less, so they are no longer suggested. */
+export const RETIRED_PHD_FEEDS = ["https://jobs.leeds.ac.uk/RSS/rss.aspx", "https://jobs.soton.ac.uk/RSS", "https://jobs.surrey.ac.uk/RSS/rss.aspx", "https://hr-jobs.lancaster.ac.uk/RSS"];

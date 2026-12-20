@@ -7,6 +7,8 @@ import AddSheet, { type Draft } from "./add-sheet";
 import CommandPalette, { type Command } from "./command";
 import { type Route, type Space, type Workspace, WorkspaceContext } from "./context";
 import Discover from "./discover";
+import { fundingDetails } from "../../lib/funding";
+import Funding from "./funding";
 import Phd from "./phd";
 import Focus from "./focus";
 import { Wordmark } from "./login";
@@ -23,9 +25,10 @@ const SPACES: { id: Space; label: string; icon: IconName; hint: string }[] = [
   { id: "pipeline", label: "Pipeline", icon: "pipeline", hint: "Every application" },
   { id: "discover", label: "Discover", icon: "discover", hint: "New roles to triage" },
   { id: "phd", label: "PhD", icon: "graduation", hint: "PhD positions" },
+  { id: "funding", label: "Funding", icon: "rocket", hint: "German startups that just raised money" },
   { id: "progress", label: "Progress", icon: "progress", hint: "What's working" },
 ];
-const ALL_SPACES: Space[] = ["focus", "pipeline", "discover", "phd", "progress", "settings"];
+const ALL_SPACES: Space[] = ["focus", "pipeline", "discover", "phd", "funding", "progress", "settings"];
 
 function parseRoute(hash: string): Route {
   const [space = "focus", ...rest] = hash.replace(/^#\/?/, "").split("/");
@@ -128,7 +131,7 @@ export default function Shell({ onLock }: { onLock: () => void }) {
   const actions = useMemo(() => computeActions(hunt.applications), [hunt.applications]);
   const freshLeads = useMemo(() => (radar.state?.leads || []).filter((lead) => lead.state === "new" && lead.fitScore >= (radar.state?.settings.minScore ?? 0)).length, [radar.state]);
   const freshPhd = useMemo(() => (radar.state?.phdLeads || []).filter((lead) => lead.state === "new" && lead.fitScore >= (radar.state?.phd.minScore ?? 0)).length, [radar.state]);
-  const counts: Partial<Record<Space, number>> = { focus: actions.length, discover: freshLeads, phd: freshPhd, pipeline: hunt.applications.filter((application) => !isTerminal(application.status)).length };
+  const counts: Partial<Record<Space, number>> = { focus: actions.length, discover: freshLeads, phd: freshPhd, funding: (radar.state?.fundingLeads || []).filter((lead) => lead.state === "new" && (!radar.state?.funding.aiOnly || fundingDetails(lead.snippet).ai)).length, pipeline: hunt.applications.filter((application) => !isTerminal(application.status)).length };
   const senderName = (Array.isArray(hunt.settings.formDetails) ? (hunt.settings.formDetails as { label: string; value: string }[]).find((detail) => /full name/i.test(detail.label))?.value : "") || "Sagnik Das";
 
   const commands: Command[] = useMemo(() => [
@@ -176,6 +179,7 @@ export default function Shell({ onLock }: { onLock: () => void }) {
             : route.space === "pipeline" ? <Pipeline />
               : route.space === "discover" ? <Discover />
               : route.space === "phd" ? <Phd />
+              : route.space === "funding" ? <Funding />
                 : route.space === "progress" ? <Progress />
                   : <Settings theme={theme} setTheme={setTheme} onLock={() => void lock()} />}
       </main>
