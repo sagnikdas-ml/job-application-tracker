@@ -58,6 +58,13 @@ test("one scan fills both lists: PhD roles never show up as jobs", async () => {
   await runScan({ boards, phdFeeds, settings: { minScore: 0 }, phd: {} }, fetcher, post);
   const ids = saved.map((lead) => lead.id).sort();
   assert.deepEqual(ids, ["greenhouse:acme:1", "phd:feed:https://uni.example.de/rss:1", "phd:greenhouse:acme:2"]);
+
+  // The PhD page's Scan button checks only the PhD sources, not the company boards.
+  saved.length = 0;
+  const fetched = [];
+  await runScan({ boards, phdFeeds, settings: { minScore: 0 }, phd: {} }, async (url) => { fetched.push(url); return fetcher(url); }, post, undefined, "phd");
+  assert.deepEqual(fetched, ["https://uni.example.de/rss"]);
+  assert.deepEqual(saved.map((lead) => lead.id), ["phd:feed:https://uni.example.de/rss:1"]);
 });
 
 test("DAAD PhDGermany feed: every item counts, institution and deadline are read, unfunded ones are dropped", () => {

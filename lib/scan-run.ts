@@ -21,18 +21,22 @@ async function pool<T>(items: T[], size: number, worker: (item: T) => Promise<vo
  * Runs in the browser (fetching through the Worker relay) and in the daily GitHub Actions job (fetching directly):
  * the Worker itself only stores results, so scans never hit its CPU limit.
  */
-export async function runScan(radar: { boards: Board[]; settings: unknown; phdFeeds?: Board[]; phd?: unknown }, fetcher: Fetcher, post: RadarPost, onProgress?: (done: number, total: number) => void): Promise<ScanReport> {
+/** "all" scans everything (Discover, the daily scan); "phd" only the PhD feeds, for the PhD page's own Scan button. */
+export type ScanScope = "all" | "phd";
+
+export async function runScan(radar: { boards: Board[]; settings: unknown; phdFeeds?: Board[]; phd?: unknown }, fetcher: Fetcher, post: RadarPost, onProgress?: (done: number, total: number) => void, scope: ScanScope = "all"): Promise<ScanReport> {
   const settings = radarSettings(radar.settings);
   const phd = phdSettings(radar.phd);
-  const boards = [...radar.boards, ...(phd.enabled ? radar.phdFeeds || [] : [])].filter((board) => board.enabled).sort((a, b) => a.lastScannedAt.localeCompare(b.lastScannedAt));
+  const phdFeeds = radar.phdFeeds || [];
+  const boards = (scope === "phd" ? phdFeeds : [...radar.boards, ...(phd.enabled ? phdFeeds : [])]).filter((board) => board.enabled).sort((a, b) => a.lastScannedAt.localeCompare(b.lastScannedAt));
   // Big employers are searched by keyword: add the PhD terms so industrial PhD roles (Bosch, BMW, SAP…) turn up too.
   const terms = [...settings.keywords.slice(0, 6), ...(phd.enabled && phd.industry ? phd.searchTerms : [])];
   /** Every posting is either a PhD position (scored against the research profile) or a job (scored as before). */
   const score = (jobs: RawJob[], provider: string, source: string, feedOnly = false) => [
     ...(feedOnly ? [] : scoreJobs(phd.enabled ? jobs.filter((job) => !isPhdPosition(job.title, job.description)) : jobs, provider, source, settings)),
-    ...(phd.enabled && (feedOnly || phd.industry || provider === "arbeitnow") ? scorePhd(jobs, provider, source, phd) : []),
+    ...((phd.enabled || scope === "phd") && (feedOnly || phd.industry || provider === "arbeitnow") ? scorePhd(jobs, provider, source, phd) : []),
   ];
-  const feeds: { name: string; provider: string; source: string; run: () => Promise<RawJob[]> }[] = settings.publicFeeds ? [
+  const feeds: { name: string; provider: string; source: string; run: () => Promise<RawJob[]> }[] = settings.publicFeeds && scope === "all" ? [
     // Bundesagentur's public job-search API answers 403 to its documented key (checked Dec 2026), so it is skipped.
     { name: "Arbeitnow", provider: "arbeitnow", source: "feed", run: () => fetchArbeitnow(2, fetcher) },
   ] : [];

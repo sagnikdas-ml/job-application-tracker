@@ -7,7 +7,7 @@ import { api, type Notify } from "./store";
 
 export type RadarSettings = { keywords: string[]; excludeTitle: string[]; countries: string[]; remoteEurope: boolean; publicFeeds: boolean; minScore: number };
 export type ScanReport = { boardsScanned: number; feedsScanned: number; matched: number; newLeads: number; errors: { source: string; error: string }[]; at?: string; trigger?: string };
-export type RadarState = { leads: JobLead[]; boards: JobBoard[]; settings: RadarSettings; lastScan: ScanReport | null; suggested: { group: string; total: number; missing: string[] }[]; report?: ScanReport;
+export type RadarState = { leads: JobLead[]; boards: JobBoard[]; settings: RadarSettings; lastScan: ScanReport | null; phdLastScan: ScanReport | null; suggested: { group: string; total: number; missing: string[] }[]; report?: ScanReport;
   phdLeads: JobLead[]; phdFeeds: JobBoard[]; phd: PhdSettings; phdSuggested: number };
 export type PhdSettings = { enabled: boolean; countries: string[]; minScore: number; searchTerms: string[]; industry: boolean; fundedOnly: boolean };
 
@@ -58,13 +58,14 @@ export function useRadar(notify: Notify, enabled: boolean) {
     }
   }, [notify]);
 
-  const scan = useCallback(async (trigger: "manual" | "auto" = "manual") => {
+  const scan = useCallback(async (trigger: "manual" | "auto" = "manual", scope: "all" | "phd" = "all") => {
     const snapshot = state || await api<RadarState>("/api/radar").catch(() => null);
-    if (!snapshot || !snapshot.boards.some((board) => board.enabled)) { if (trigger === "manual") notify("Add a company board in Discover → Sources first"); return; }
+    const sources = scope === "phd" ? snapshot?.phdFeeds : snapshot?.boards;
+    if (!snapshot || !sources?.some((board) => board.enabled)) { if (trigger === "manual") notify(scope === "phd" ? "Add a PhD source under PhD → Sources first" : "Add a company board in Discover → Sources first"); return; }
     setScanning("Starting…");
     try {
-      const report = await runRadarScan(snapshot, (done, total) => setScanning(`${done}/${total}`));
-      const next = await api<RadarState>("/api/radar", { action: "finishScan", report, trigger });
+      const report = await runRadarScan(snapshot, (done, total) => setScanning(`${done}/${total}`), scope);
+      const next = await api<RadarState>("/api/radar", { action: "finishScan", report, trigger, scope });
       setState(next);
       if (trigger === "manual" || report.newLeads) notify(report.newLeads ? `Found ${report.newLeads} new ${report.newLeads === 1 ? "lead" : "leads"}` : "Scan done — nothing new since last time");
     } catch (cause) { if (trigger === "manual") notify(cause instanceof Error ? cause.message : "Scan failed"); }
