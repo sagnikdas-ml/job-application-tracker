@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { analyzePhd, findDeadline, isPhdPosition, phdSettings, scorePhd } from "../lib/phd.ts";
+import { parseBoard, parseFeed } from "../lib/job-sources.ts";
+import { runScan } from "../lib/scan-run.ts";
+
+test("PhD detection", () => {
+  assert.ok(isPhdPosition("PhD Position in Multilingual Large Language Models"));
+  assert.ok(isPhdPosition("Doktorand (m/w/d) Machine Learning"));
+  assert.ok(isPhdPosition("Wissenschaftliche/r Mitarbeiter/in NLP", "Die Möglichkeit zur Promotion ist gegeben."));
+  assert.ok(!isPhdPosition("Postdoctoral Researcher in NLP"));
+  assert.ok(!isPhdPosition("Senior ML Engineer", "PhD preferred"));
+});
+
+test("matching to the research profile, funding, language and deadlines", () => {
+  const strong = analyzePhd("PhD Position: Calibrated Multilingual LLMs for Low-Resource Languages", "Fully funded (TV-L E13). We study alignment and retrieval. Application deadline: 15 January 2027.");
+  const weak = analyzePhd("PhD in Soil Chemistry", "Fully funded. Sehr gute Deutschkenntnisse sind erforderlich.");
+  assert.ok(strong.score >= 80, String(strong.score));
+  assert.ok(weak.score < 35, String(weak.score));
+  assert.deepEqual(strong.topics.slice(0, 3), ["LLMs", "Multilingual", "Alignment & RL"]);
+  assert.equal(strong.funded, true);
+  assert.equal(strong.deadline, "2027-01-15");
+  assert.equal(weak.language, "German required");
+  assert.equal(findDeadline("Bewerbungsfrist: 31.01.2027"), "2027-01-31");
+  assert.equal(findDeadline("Closing date: March 3, 2027"), "2027-03-03");
+});
+
+test("PhD leads: own id prefix, closed positions and other countries dropped", () => {
+  const job = (patch) => ({ externalId: "1", company: "TU Munich", title: "PhD Position in NLP and LLMs", location: "Munich", country: "Germany", url: "https://x", postedAt: "", description: "Funded position on machine translation.", ...patch });
+  const settings = phdSettings({});
+  const now = Date.parse("2026-12-20T00:00:00Z");
+  const leads = scorePhd([job({}), job({ externalId: "2", description: "Deadline: 1 December 2026" }), job({ externalId: "3", country: "United States", location: "Boston" })], "feed", "https://x/rss", settings, now);
+  assert.deepEqual(leads.map((lead) => lead.id), ["phd:feed:https://x/rss:1"]);
+  assert.equal(leads[0].visaSignal, "Funded");
+});
+
+test("RSS and Atom feeds", () => {
+  const rss = `<?xml version="1.0"?><rss><channel><item><title><![CDATA[PhD Studentship: Trustworthy LLMs]]></title><link>https://jobs.leeds.ac.uk/vacancy/123</link><description>&lt;p&gt;Funded studentship in NLP&lt;/p&gt;</description><pubDate>Fri, 18 Dec 2026 09:00:00 GMT</pubDate><guid>123</guid></item></channel></rss>`;
+  const [item] = parseFeed("https://jobs.leeds.ac.uk/RSS/rss.aspx", "University of Leeds", rss);
+  assert.deepEqual([item.title, item.country, item.url, item.postedAt.slice(0, 10)], ["PhD Studentship: Trustworthy LLMs", "United Kingdom", "https://jobs.leeds.ac.uk/vacancy/123", "2026-12-18"]);
+  assert.match(item.description, /Funded studentship/);
+  const atom = `<feed><entry><title type="html">Doctoral researcher in speech AI</title><link rel="alternate" href="https://uni.example.de/jobs/9"/><summary>Helsinki</summary><updated>2026-12-01T00:00:00Z</updated><id>tag:9</id></entry></feed>`;
+  const [entry] = parseBoard("feed", "https://uni.example.de/feed", "Uni", atom);
+  assert.deepEqual([entry.url, entry.country], ["https://uni.example.de/jobs/9", "Germany"]);
+});
+
+test("one scan fills both lists: PhD roles never show up as jobs", async () => {
+  const saved = [];
+  const feedBody = `<rss><channel><item><title>PhD Position in Multilingual NLP</title><link>https://uni.example.de/1</link><description>Fully funded, LLM research.</description><guid>1</guid></item></channel></rss>`;
+  const ghBody = JSON.stringify({ jobs: [
+    { id: 1, title: "Senior Machine Learning Engineer", location: { name: "Berlin" }, absolute_url: "https://gh/1", content: "Python PyTorch LLM RAG MLOps machine learning" },
+    { id: 2, title: "Industrial PhD Student – Large Language Models", location: { name: "Berlin" }, absolute_url: "https://gh/2", content: "Funded PhD on LLM alignment" },
+  ] });
+  const fetcher = async (url) => url.includes("uni.example.de") ? feedBody : url.includes("greenhouse") ? ghBody : JSON.stringify({ data: [] });
+  const post = async (body) => { if (body.action === "saveBoardScan") saved.push(...body.leads); return { newLeads: body.leads?.length || 0 }; };
+  const boards = [{ id: "greenhouse:acme", company: "Acme", provider: "greenhouse", slug: "acme", enabled: true, lastScannedAt: "" }];
+  const phdFeeds = [{ id: "feed:x", company: "Uni", provider: "feed", slug: "https://uni.example.de/rss", enabled: true, lastScannedAt: "" }];
+  await runScan({ boards, phdFeeds, settings: { minScore: 0 }, phd: {} }, fetcher, post);
+  const ids = saved.map((lead) => lead.id).sort();
+  assert.deepEqual(ids, ["greenhouse:acme:1", "phd:feed:https://uni.example.de/rss:1", "phd:greenhouse:acme:2"]);
+});

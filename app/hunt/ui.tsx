@@ -55,6 +55,7 @@ const PATHS: Record<string, ReactNode> = {
   language: <><path d="M4 5h8M8 3v2M6 5c0 4 2.5 7 6 8M10 5c-.5 3-3 6.5-6 8" /><path d="m13 21 4-9 4 9M14.5 18h5" /></>,
   sort: <><path d="M7 4v16M3 16l4 4 4-4" /><path d="M14 6h7M14 11h5M14 16h3" /></>,
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
+  graduation: <><path d="m2 9 10-5 10 5-10 5z" /><path d="M6 11v5c2 2 10 2 12 0v-5M22 9v6" /></>,
 };
 export type IconName = keyof typeof PATHS;
 
