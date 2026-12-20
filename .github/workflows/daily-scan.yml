@@ -1,0 +1,42 @@
+name: Daily job scan
+
+# Runs the job radar every morning at 10:00 Berlin time, even when the app isn't open.
+# GitHub's schedule is in UTC, so both 08:00 and 09:00 UTC are scheduled and the job
+# continues only for the one that is 10:00 in Berlin (summer or winter time).
+on:
+  schedule:
+    - cron: "0 8 * * *"
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Only at 10:00 Berlin time
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          offset=$(TZ=Europe/Berlin date +%z)   # +0100 in winter, +0200 in summer
+          if { [ "$offset" = "+0100" ] && [ "${{ github.event.schedule }}" = "0 9 * * *" ]; } || { [ "$offset" = "+0200" ] && [ "${{ github.event.schedule }}" = "0 8 * * *" ]; }; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 22
+      - name: Scan job boards
+        if: steps.gate.outputs.run == 'true'
+        env:
+          PORTAL_PASSWORD: ${{ secrets.PORTAL_PASSWORD }}
+          APP_URL: https://jobtracker.sagnikdas.com
+        run: node --experimental-strip-types scripts/scheduled-scan.mjs
