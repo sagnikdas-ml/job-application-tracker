@@ -1,10 +1,9 @@
 import { NO_STORE, json, readJson } from "../../../lib/api";
 import { isAuthorized } from "../../../lib/auth";
-import { assertPublicUrl } from "../../../lib/job-sources";
+import { assertPublicUrl, requestHeadersFor } from "../../../lib/job-sources";
 
 export const dynamic = "force-dynamic";
 
-const USER_AGENT = "Mozilla/5.0 (compatible; PersonalJobTracker/1.0)";
 const FORWARDED_HEADERS = ["accept", "x-api-key", "content-type"];
 /** Job-search APIs that only answer POST requests (a JSON search body, never credentials). */
 const POST_HOSTS = /(?:\.myworkdayjobs\.com|^jobs\.ashbyhq\.com)$/i;
@@ -19,7 +18,7 @@ export async function POST(request: Request) {
   let url: URL;
   try { url = assertPublicUrl(typeof body?.url === "string" ? body.url : ""); }
   catch (error) { return json({ error: error instanceof Error ? error.message : "Invalid URL" }, 400); }
-  const headers: Record<string, string> = { "User-Agent": USER_AGENT, Accept: "application/json, text/html, application/xml;q=0.9, */*;q=0.8" };
+  const headers: Record<string, string> = requestHeadersFor(url.toString());
   const requested = body?.headers && typeof body.headers === "object" ? body.headers as Record<string, unknown> : {};
   for (const [name, value] of Object.entries(requested)) {
     if (FORWARDED_HEADERS.includes(name.toLowerCase()) && typeof value === "string") headers[name] = value;
