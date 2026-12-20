@@ -1,13 +1,19 @@
 import { handle, json, readJson } from "../../../lib/api";
 import { deleteBoard, getSettings, listBoards, listLeads, markBoardScanned, setLeadState, setSettings, upsertBoard, upsertLeads } from "../../../lib/db";
-import { detectBoard, PROVIDERS, SUGGESTED_BOARDS, type Provider } from "../../../lib/job-sources";
+import { BOARD_GROUPS, detectBoard, PROVIDERS, SUGGESTED_BOARDS, type Provider } from "../../../lib/job-sources";
 import { radarSettings, scanRadar } from "../../../lib/radar";
 
 export const dynamic = "force-dynamic";
 
 async function state(db: Parameters<typeof listBoards>[0]) {
   const settings = await getSettings(db);
-  return { leads: await listLeads(db), boards: await listBoards(db), settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, suggested: SUGGESTED_BOARDS.length };
+  const boards = await listBoards(db);
+  const have = new Set(boards.map((board) => board.id));
+  const suggested = BOARD_GROUPS.map((group) => {
+    const list = SUGGESTED_BOARDS.filter((board) => board.group === group);
+    return { group, total: list.length, missing: list.filter((board) => !have.has(`${board.provider}:${board.slug}`.toLowerCase())).map((board) => board.company) };
+  });
+  return { leads: await listLeads(db), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, suggested };
 }
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
@@ -57,12 +63,12 @@ export async function POST(request: Request) {
         const detected = typeof body.url === "string" ? detectBoard(body.url) : null;
         const provider = (detected?.provider || body.provider) as Provider;
         const slug = String(detected?.slug || body.slug || "").trim();
-        if (!PROVIDERS.includes(provider) || !slug) return json({ error: "Paste a careers link from Ashby, Greenhouse, Lever, Personio, Recruitee, SmartRecruiters, Workable or Teamtailor" }, 400);
+        if (!PROVIDERS.includes(provider) || !slug) return json({ error: "Paste a careers link from Ashby, Greenhouse, Lever, Personio, Recruitee, SmartRecruiters, Workable, Teamtailor, Workday, SAP SuccessFactors or Eightfold" }, 400);
         await upsertBoard(db, { company: String(body.company || "").trim() || slug, provider, slug });
         return json(await state(db));
       }
       case "seedSuggested":
-        for (const board of SUGGESTED_BOARDS) await upsertBoard(db, board);
+        for (const board of SUGGESTED_BOARDS) if (!body.group || board.group === body.group) await upsertBoard(db, board);
         return json(await state(db));
       case "toggleBoard": {
         const board = (await listBoards(db)).find((entry) => entry.id === body.id);
