@@ -20,7 +20,9 @@ The app is organised into four spaces plus Settings. Press **⌘K** (or **/**) a
   - It scores fit against your profile, flags German or visa requirements, seniority and missing skills, and recommends a résumé version (26a/26b for Germany, 26c elsewhere, with a "data" variant).
   - It checks the salary against the 2026/2027 EU Blue Card and Dutch HSM / Irish CSEP thresholds, and warns if you already applied to that role.
 - **Discover:** new roles, scored.
-  - Scans Greenhouse, Lever, Ashby, Personio, Recruitee, SmartRecruiters, Workable and Teamtailor boards, plus the Arbeitnow feed. It runs when you open the app and the last scan is over 20 hours old, or on demand.
+  - Scans Greenhouse, Lever, Ashby, Personio, Recruitee, SmartRecruiters, Workable and Teamtailor boards, plus the Arbeitnow feed.
+  - Also searches big employers' career sites (Workday, SAP SuccessFactors, Eightfold and Amazon Jobs) once per search keyword: SAP, BMW, Audi, CARIAD, Siemens, Infineon, Bosch, Deutsche Bank, Microsoft, Amazon, NVIDIA, Salesforce and more. **Sources & filters** has one-click lists: European AI startups, German corporates, European tech and Global tech. Google, Apple, Meta and Mercedes-Benz have no public job feed, so they can't be scanned.
+  - The relay only sends POST requests to Workday's job-search API (`*.myworkdayjobs.com`); everything else is GET. It runs when you open the app and the last scan is over 20 hours old, or on demand.
   - Triage with A (applied, which opens a prefilled application), S (save) and D (dismiss).
   - A companies shortlist, and **Sources & filters** for the boards, countries, minimum score and remote preference.
   - The browser does the parsing and scoring; the Worker only relays requests (`/api/relay`) and stores matches. This keeps it within the Workers Free plan's 10 ms CPU limit.
