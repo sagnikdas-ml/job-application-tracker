@@ -24,7 +24,7 @@ async function state(db: Parameters<typeof listBoards>[0]) {
   const phdFeeds = allBoards.filter((board) => board.provider === "feed");
   const phd = phdSettings(settings.phd);
   return {
-    leads: leads.filter((lead) => !isPhdLeadId(lead.id)), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, suggested,
+    leads: leads.filter((lead) => !isPhdLeadId(lead.id)), boards, settings: radarSettings(settings.radar), lastScan: settings.radarLastScan || null, phdLastScan: settings.phdLastScan || null, suggested,
     // PhD positions: their own leads (ids "phd:…"), feeds and filters, scanned in the same pass as jobs.
     phdLeads: leads.filter((lead) => isPhdLeadId(lead.id) && (!phd.fundedOnly || lead.state !== "new" || lead.visaSignal === "Funded")), phdFeeds, phd,
     phdSuggested: SUGGESTED_PHD_FEEDS.filter((feed) => !have.has(`feed:${feed.url}`.toLowerCase())).length,
@@ -71,7 +71,8 @@ export async function POST(request: Request) {
         const count = (key: string) => Math.max(0, Math.round(Number(report[key]) || 0));
         const errors = (Array.isArray(report.errors) ? report.errors : []).slice(0, 60).map((entry) => ({ source: String((entry as Record<string, unknown>)?.source || "").slice(0, 120), error: String((entry as Record<string, unknown>)?.error || "").slice(0, 300) }));
         const saved = { boardsScanned: count("boardsScanned"), feedsScanned: count("feedsScanned"), matched: count("matched"), newLeads: count("newLeads"), errors, at: new Date().toISOString(), trigger: body.trigger === "auto" || body.trigger === "scheduled" ? body.trigger : "manual" };
-        await setSettings(db, { radarLastScan: saved });
+        // A PhD-only scan (from the PhD page) is logged on its own, so Discover still shows when jobs were last scanned.
+        await setSettings(db, { [body.scope === "phd" ? "phdLastScan" : "radarLastScan"]: saved });
         return json({ ...(await state(db)), report: saved });
       }
       case "addBoard": {
