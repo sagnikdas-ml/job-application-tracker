@@ -47,6 +47,14 @@ const PATHS: Record<string, ReactNode> = {
   flame: <path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5.3 1.5 1 2.5 2 2.5-1-3 0-5.5 1-8Z" />,
   zap: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
   link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
+  building: <><rect x="4" y="3" width="16" height="18" rx="1.5" /><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3" /></>,
+  briefcase: <><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18" /></>,
+  layers: <><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></>,
+  home: <><path d="m3 11 9-7 9 7" /><path d="M5 10v10h14V10M10 20v-5h4v5" /></>,
+  plane: <path d="M10 14 3 11l1.5-1.5 7 1.5 4.5-5c1-1 2.5-1.5 3.5-.5s.5 2.5-.5 3.5l-5 4.5 1.5 7L14 21l-3-7-3 3v3l-1.5 1L5 18.5 2 17l1-1.5h3z" />,
+  language: <><path d="M4 5h8M8 3v2M6 5c0 4 2.5 7 6 8M10 5c-.5 3-3 6.5-6 8" /><path d="m13 21 4-9 4 9M14.5 18h5" /></>,
+  sort: <><path d="M7 4v16M3 16l4 4 4-4" /><path d="M14 6h7M14 11h5M14 16h3" /></>,
+  filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
 };
 export type IconName = keyof typeof PATHS;
 

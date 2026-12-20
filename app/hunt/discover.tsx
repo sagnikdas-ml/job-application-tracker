@@ -4,7 +4,8 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { CATALOG_SOURCES, COMPANY_CATALOG, type CatalogCompany, catalogMatch, normalizeCompanyName } from "../../lib/company-catalog";
 import type { Application, JobLead } from "../../lib/types";
 import { useWorkspace } from "./context";
-import { activeFilterCount, EMPTY_FILTERS, filterLeads, groupOf, type LeadFilters, ROLE_TYPES, SENIORITY } from "../../lib/lead-filters";
+import { EMPTY_FILTERS, filterLeads, type LeadFilters } from "../../lib/lead-filters";
+import { LeadFilterBar } from "./lead-filter-bar";
 import { LeadRow } from "./lead-row";
 import { ago, formatDateTime, isTerminal, pluralize } from "./model";
 import { api } from "./store";
@@ -30,12 +31,7 @@ function Leads({ state: wanted }: { state: "new" | "saved" }) {
   const [filters, setFilter] = useLeadFilters(wanted);
   const [cursor, setCursor] = useState(0);
   const all = useMemo(() => (radar.state?.leads || []).filter((lead) => lead.state === wanted), [radar.state, wanted]);
-  const options = useMemo(() => {
-    const distinct = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    return { countries: distinct(all.map((lead) => lead.country)), companies: distinct(all.map((lead) => lead.company)), groups: distinct(all.map(groupOf)) };
-  }, [all]);
   const leads = useMemo(() => filterLeads(all, filters), [all, filters]);
-  const activeFilters = activeFilterCount(filters);
   const active = Math.min(cursor, Math.max(leads.length - 1, 0));
   const current: JobLead | undefined = leads[active];
 
@@ -52,28 +48,16 @@ function Leads({ state: wanted }: { state: "new" | "saved" }) {
   return <>
     <div className="toolbar">
       <div className="toolbar-filters">
-        <input type="search" className="lead-search" value={filters.query} onChange={(event) => setFilter({ query: event.target.value })} placeholder="Search title, company, skill…" aria-label="Search leads" />
+        <label className="lead-search"><Icon name="search" size={15} /><input type="search" value={filters.query} onChange={(event) => setFilter({ query: event.target.value })} placeholder="Search roles, companies, skills" aria-label="Search leads" /></label>
         <Segmented label="Minimum fit" value={String(filters.minFit)} onChange={(value) => setFilter({ minFit: Number(value) })} options={[{ id: "0", label: "Any fit" }, { id: "60", label: "60+" }, { id: "75", label: "75+" }]} />
-        <select value={filters.sort} onChange={(event) => setFilter({ sort: event.target.value as LeadFilters["sort"] })} aria-label="Sort"><option value="fit">Best fit first</option><option value="newest">Newest first</option></select>
+        <Segmented label="Sort" value={filters.sort} onChange={(value) => setFilter({ sort: value })} options={[{ id: "fit", label: <span className="seg-icon" title="Best fit first"><Icon name="star" size={14} />Fit</span> }, { id: "newest", label: <span className="seg-icon" title="Newest first"><Icon name="clock" size={14} />New</span> }]} />
       </div>
       {wanted === "new" && <div className="scan-box">
         <span className="muted">{radar.scanning ? `Scanning ${radar.scanning}` : last?.at ? `Last scan ${ago(last.at) === "today" ? "today" : `${ago(last.at)} ago`}${last.errors.length ? ` · ${last.errors.length} sources failed` : ""}` : "Not scanned yet"}</span>
         <button type="button" className="btn" onClick={() => void radar.scan()} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
       </div>}
     </div>
-    <div className="filter-bar">
-      <select value={filters.group} onChange={(event) => setFilter({ group: event.target.value, company: "" })} aria-label="Company type"><option value="">All company types</option>{options.groups.map((name) => <option key={name}>{name}</option>)}</select>
-      <select value={filters.company} onChange={(event) => setFilter({ company: event.target.value })} aria-label="Company"><option value="">All companies</option>{options.companies.filter((name) => !filters.group || all.some((lead) => lead.company === name && groupOf(lead) === filters.group)).map((name) => <option key={name}>{name}</option>)}</select>
-      <select value={filters.country} onChange={(event) => setFilter({ country: event.target.value })} aria-label="Country"><option value="">All countries</option>{options.countries.map((name) => <option key={name}>{name}</option>)}</select>
-      <select value={filters.role} onChange={(event) => setFilter({ role: event.target.value })} aria-label="Role type"><option value="">All role types</option>{ROLE_TYPES.map((role) => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
-      <select value={filters.seniority} onChange={(event) => setFilter({ seniority: event.target.value })} aria-label="Seniority"><option value="">Any seniority</option>{SENIORITY.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select>
-      <select value={filters.workMode} onChange={(event) => setFilter({ workMode: event.target.value })} aria-label="Work mode"><option value="">Any work mode</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On-site</option></select>
-      <select value={filters.posted} onChange={(event) => setFilter({ posted: event.target.value })} aria-label="Posted"><option value="">Posted any time</option><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
-      <label className="toggle"><input type="checkbox" checked={filters.hideLanguage} onChange={(event) => setFilter({ hideLanguage: event.target.checked })} />Hide German/Dutch-required</label>
-      <label className="toggle"><input type="checkbox" checked={filters.hideNoVisa} onChange={(event) => setFilter({ hideNoVisa: event.target.checked })} />Hide roles with no visa sponsorship</label>
-      <span className="muted filter-count">{leads.length === all.length ? pluralize(all.length, "lead") : `${leads.length} of ${all.length} leads`}</span>
-      {activeFilters > 0 && <button type="button" className="btn sm" onClick={() => setFilter({ ...EMPTY_FILTERS, sort: filters.sort })}>Clear {pluralize(activeFilters, "filter")}</button>}
-    </div>
+    <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} />
     {radar.error && <p className="warn-box">{radar.error}</p>}
     {leads.length
       ? <div className="lead-list">{leads.map((lead, index) => <LeadRow key={lead.id} lead={lead} selected={index === active} onSelect={() => setCursor(index)} />)}</div>
