@@ -133,7 +133,7 @@ export default function Progress() {
             <small>{batch.responded}/{batch.total}{batch.complete ? "" : " so far"}</small>
           </li>)}</ol>
           : <p className="muted">No qualified applications yet.</p>}
-        <p className="muted small">Qualified means tier A or B (or fit 60+ for applications added before tiers). Under ~5% after a full batch of {QUALIFIED_BATCH}: change the CV or the targeting before sending more.{outreach.reached > 0 && outreach.withRate !== null && outreach.withoutRate !== null ? ` With a referral or outreach message: ${percent(outreach.withRate)} replied (${outreach.reached}); without: ${percent(outreach.withoutRate)}.` : ""}</p>
+        <p className="muted small">Counts top picks and good matches (or fit 60+ for applications added before picks existed). Under ~5% after a full batch of {QUALIFIED_BATCH}: change the CV or the targeting before sending more.{outreach.reached > 0 && outreach.withRate !== null && outreach.withoutRate !== null ? ` With a referral or outreach message: ${percent(outreach.withRate)} replied (${outreach.reached}); without: ${percent(outreach.withoutRate)}.` : ""}</p>
       </section>
     </div>
 
