@@ -157,7 +157,6 @@ export function analyzeJob(input: { title?: string; text: string; country?: stri
     flags.push({ tone: abroad ? "bad" : "warn", text: abroad ? "States no visa sponsorship / existing work rights required" : "Mentions existing work authorisation — your German permit route may still apply" });
   } else if (visa === "Sponsorship offered") { score += 5; flags.push({ tone: "good", text: "Visa sponsorship or relocation support mentioned" }); }
   if (seniority === "Lead / Staff+") { score -= 15; flags.push({ tone: "warn", text: "Lead/Staff-level title — stretch role" }); }
-  if (seniority === "Junior") { score += 6; flags.push({ tone: "good", text: "Entry-level role" }); }
   if (seniority === "Intern / student") { score -= 20; flags.push({ tone: "warn", text: "Internship / working-student role" }); }
   if (years !== null && years > 7) { score -= 8; flags.push({ tone: "warn", text: `Asks for ${years}+ years` }); }
   else if (years !== null) flags.push({ tone: "good", text: `${years}+ years requested (you have 6+ across data, software and AI)` });

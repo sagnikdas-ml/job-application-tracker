@@ -9,7 +9,7 @@ import { Flag, Icon, type IconName } from "./ui";
 type Option = { value: string; label: string; icon?: ReactNode };
 type Facet = { key: "group" | "company" | "country" | "role" | "seniority" | "workMode" | "posted" | "topic" | "tier"; icon: IconName; name: string; options: Option[]; searchable?: boolean };
 
-const TIERS: Option[] = [{ value: "A", label: "Tier A · CV, cover note, referral" }, { value: "B", label: "Tier B · tailored CV" }, { value: "C", label: "Tier C · skip" }];
+const TIERS: Option[] = [{ value: "A", label: "★ Top picks" }, { value: "B", label: "Good matches" }, { value: "C", label: "Long shots" }];
 const WORK_MODES: Option[] = [{ value: "remote", label: "Remote" }, { value: "hybrid", label: "Hybrid" }, { value: "onsite", label: "On-site" }];
 const POSTED: Option[] = [{ value: "1", label: "24 hours" }, { value: "2", label: "48 hours (apply now)" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }];
 
@@ -81,7 +81,7 @@ export function LeadFilterBar({ all, shown, filters, onChange, kind = "jobs", ti
       { key: "posted", icon: "clock", name: "Posted", options: POSTED },
     ];
     return [...shared,
-      { key: "tier", icon: "star", name: "Tier", options: TIERS },
+      { key: "tier", icon: "star", name: "Suggested", options: TIERS },
       { key: "role", icon: "zap", name: "Role", options: ROLE_TYPES.map((role) => ({ value: role.id, label: role.label })) },
       { key: "seniority", icon: "layers", name: "Level", options: SENIORITY.map((level) => ({ value: level.id, label: level.label })) },
       { key: "workMode", icon: "home", name: "Mode", options: WORK_MODES },
@@ -98,6 +98,6 @@ export function LeadFilterBar({ all, shown, filters, onChange, kind = "jobs", ti
       ? <IconToggle on={filters.fundedOnly} icon="star" label={filters.fundedOnly ? "Showing only positions that mention funding or a salary" : "Show only funded positions (salary, stipend or scholarship mentioned)"} onClick={() => onChange({ fundedOnly: !filters.fundedOnly })} strike={false} />
       : <IconToggle on={filters.hideNoVisa} icon="plane" label={filters.hideNoVisa ? "Hiding roles that say no visa sponsorship" : "Hide roles that say no visa sponsorship"} onClick={() => onChange({ hideNoVisa: !filters.hideNoVisa })} />}
     <span className="filter-count" title={`${shown} of ${all.length} leads shown`}><b>{shown}</b>/{all.length}</span>
-    {active && <button type="button" className="icon-btn tiny" title="Clear all filters" aria-label="Clear all filters" onClick={() => onChange({ ...EMPTY_FILTERS, sort: filters.sort, gate: filters.gate })}><Icon name="undo" size={14} /></button>}
+    {active && <button type="button" className="icon-btn tiny" title="Clear all filters" aria-label="Clear all filters" onClick={() => onChange({ ...EMPTY_FILTERS, sort: filters.sort })}><Icon name="undo" size={14} /></button>}
   </div>;
 }

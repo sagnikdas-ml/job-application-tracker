@@ -1,58 +1,66 @@
 import { CONVERSATION_STATUSES, isTerminal, SILENT_STATUSES, type Application, type JobLead } from "./types.ts";
 
 /**
- * Shortlisting: hard gates first (experience, seniority, language, visa), then a tier from the fit score.
- * Pure, so unit-tested and shared by Discover, the add sheet and Progress.
+ * Shortlisting that suggests, never filters: each lead gets plain-language hints tuned to Sagnik's CV
+ * (6+ years of data engineering and software, newer to applied AI/LLMs, German B1, German residence permit)
+ * and a suggested tier. Nothing is hidden. Pure, so unit-tested and shared by Discover, Focus and the add sheet.
  */
 
-export const MAX_YEARS = 3;
+/** From the CV: six years of production data/software work (Wipro 2018 to Infosys 2024) plus applied-AI work since 2026. */
+export const YOUR_YEARS = 6;
 export const FRESH_HOURS = 48;
-/** Tier A is the 5–8 best roles a week that get a tailored CV, a cover note and a referral attempt. */
+/** Top picks: the 5–8 best roles a week, worth a tailored CV, a cover note and a referral attempt. */
 export const TIER_A_WEEKLY = { min: 5, max: 8 };
 export const QUALIFIED_BATCH = 30;
 
 export type Tier = "A" | "B" | "C";
-export type Gate = { pass: boolean; reasons: string[]; notes: string[] };
+export const TIER_NAME: Record<Tier, string> = { A: "Top pick", B: "Good match", C: "Long shot" };
+export type Hint = { tone: "good" | "warn" | "bad"; text: string };
 
 const HOUR = 3_600_000;
 const abroad = (country: string) => Boolean(country) && !/germany|deutschland/i.test(country);
+const DATA_ROLE = /\b(?:data|analytics|etl|bigquery|spark|platform|pipeline|bi)\b/i;
 
 /** Reads the scan's flags (kept in the snippet after " — ") instead of re-fetching the posting. */
-export function gateLead(lead: Pick<JobLead, "title" | "country" | "snippet" | "languageSignal" | "visaSignal">): Gate {
-  const reasons: string[] = [];
-  const notes: string[] = [];
+export function hintsFor(lead: Pick<JobLead, "title" | "country" | "snippet" | "languageSignal" | "visaSignal">): Hint[] {
+  const hints: Hint[] = [];
   const flags = lead.snippet.includes(" — ") ? lead.snippet.split(" — ").slice(1).join(" — ") : lead.snippet;
+  const dataRole = DATA_ROLE.test(lead.title);
 
   const years = Math.max(0, ...[...flags.matchAll(/(\d{1,2})\+ years/g)].map((match) => Number(match[1])));
-  if (years > MAX_YEARS) reasons.push(`Asks for ${years}+ years`);
-  else if (years) notes.push(`${years}+ years asked`);
+  if (years > YOUR_YEARS + 1) hints.push({ tone: "warn", text: `Asks ${years}+ yrs (you have ${YOUR_YEARS})` });
+  else if (years) hints.push({ tone: "good", text: `${years}+ yrs asked: you have ${YOUR_YEARS}` });
 
-  if (/\b(?:staff|lead|principal|head|manager|director|architect|distinguished)\b/i.test(lead.title)) reasons.push("Lead / staff title");
-  else if (/\b(?:senior|sr\.?|snr|expert)\b/i.test(lead.title)) reasons.push("Senior title");
-  else if (/\b(?:junior|jr\.?|graduate|entry[- ]level|berufseinsteiger|new grad|early career)\b/i.test(lead.title)) notes.push("Entry-level title");
+  if (/\b(?:principal|head|director|distinguished|vp)\b/i.test(lead.title)) hints.push({ tone: "warn", text: "Leadership title: a stretch" });
+  else if (/\b(?:staff|lead|architect|manager)\b/i.test(lead.title)) hints.push({ tone: "warn", text: dataRole ? "Lead data role: possible with your 6 yrs" : "Lead title: a stretch" });
+  else if (/\b(?:senior|sr\.?|snr)\b/i.test(lead.title)) hints.push(dataRole ? { tone: "good", text: "Senior data role: fits your 6 yrs" } : { tone: "warn", text: "Senior AI title: lead with your data years" });
 
-  if (/Dutch required/.test(lead.languageSignal)) reasons.push("Dutch required");
+  if (/Dutch required/.test(lead.languageSignal)) hints.push({ tone: "bad", text: "Needs Dutch" });
   else if (/German required/.test(lead.languageSignal)) {
-    const asked = flags.match(/German (B1|B2) requested/);
-    if (asked) notes.push(`German ${asked[1]} asked`);
-    else reasons.push("Fluent German required");
+    const asked = flags.match(/German (B1|B2|C1|C2) requested/);
+    if (asked?.[1] === "B1") hints.push({ tone: "good", text: "German B1: you have it" });
+    else if (asked?.[1] === "B2") hints.push({ tone: "warn", text: "German B2: you're at B1" });
+    else hints.push({ tone: "bad", text: "Fluent German (you: B1)" });
   }
 
-  if (lead.visaSignal === "No sponsorship" && abroad(lead.country)) reasons.push("No visa sponsorship");
-  return { pass: reasons.length === 0, reasons, notes };
+  if (lead.visaSignal === "No sponsorship" && abroad(lead.country)) hints.push({ tone: "bad", text: "No visa sponsorship" });
+  else if (lead.visaSignal === "Sponsorship offered") hints.push({ tone: "good", text: "Visa support" });
+  return hints;
 }
 
-export function suggestTier(lead: Pick<JobLead, "fitScore">, gate: Gate): Tier {
-  if (!gate.pass) return "C";
-  return lead.fitScore >= 75 ? "A" : lead.fitScore >= 60 ? "B" : "C";
+/** From the fit score; each serious blocker (Dutch, fluent German, no visa abroad) moves it down one step. */
+export function suggestTier(lead: Pick<JobLead, "fitScore">, hints: Hint[]): Tier {
+  const start = lead.fitScore >= 75 ? 0 : lead.fitScore >= 60 ? 1 : 2;
+  const blockers = hints.filter((hint) => hint.tone === "bad").length;
+  return (["A", "B", "C"] as Tier[])[Math.min(2, start + blockers)];
 }
 
 /** The tier you picked wins over the suggestion. */
-export function tierOf(lead: Pick<JobLead, "id" | "fitScore" | "title" | "country" | "snippet" | "languageSignal" | "visaSignal">, overrides: Record<string, string> = {}): { tier: Tier; suggested: Tier; manual: boolean; gate: Gate } {
-  const gate = gateLead(lead);
-  const suggested = suggestTier(lead, gate);
+export function tierOf(lead: Pick<JobLead, "id" | "fitScore" | "title" | "country" | "snippet" | "languageSignal" | "visaSignal">, overrides: Record<string, string> = {}): { tier: Tier; suggested: Tier; manual: boolean; hints: Hint[] } {
+  const hints = hintsFor(lead);
+  const suggested = suggestTier(lead, hints);
   const picked = overrides[lead.id];
-  return picked === "A" || picked === "B" || picked === "C" ? { tier: picked, suggested, manual: picked !== suggested, gate } : { tier: suggested, suggested, manual: false, gate };
+  return picked === "A" || picked === "B" || picked === "C" ? { tier: picked, suggested, manual: picked !== suggested, hints } : { tier: suggested, suggested, manual: false, hints };
 }
 
 export function leadAgeHours(lead: Pick<JobLead, "postedAt" | "firstSeenAt">, now = Date.now()) {
@@ -77,7 +85,7 @@ export function appMetaMap(stored: unknown): Record<string, AppMeta> {
   return stored && typeof stored === "object" && !Array.isArray(stored) ? stored as Record<string, AppMeta> : {};
 }
 
-/** Qualified = passed the gates (tier A or B). Older applications without a tier count when their fit was 60+. */
+/** Qualified = a top pick or good match (tier A or B). Older applications without a tier count when their fit was 60+. */
 export function isQualified(application: Application, meta: AppMeta = {}) {
   if (typeof meta.qualified === "boolean") return meta.qualified;
   if (meta.tier) return meta.tier !== "C";

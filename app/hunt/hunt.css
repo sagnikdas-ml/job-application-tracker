@@ -841,13 +841,13 @@ button.vital:hover { border-color: var(--line-strong); transform: translateY(-1p
 .tag .icon { margin-right: 3px; }
 .lead-meta .fresh { color: var(--good); font-weight: 600; display: inline-flex; align-items: center; gap: 2px; }
 .tier-picker { display: inline-flex; gap: 2px; margin-right: 6px; padding: 2px; border-radius: 8px; background: var(--bg-sunk); }
-.tier-picker button { width: 24px; height: 24px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--ink-3); font: 650 12px var(--mono); }
+.tier-picker button { height: 24px; padding: 0 7px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--ink-3); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .tier-picker button:hover { color: var(--ink); background: var(--surface); }
 .tier-picker button.hint { border: 1px dashed var(--line-strong); }
 .tier-picker button.on[data-tier="A"], .tier-meter b[data-tier="A"] { background: var(--good); color: #fff; }
 .tier-picker button.on[data-tier="B"] { background: var(--accent); color: #fff; }
 .tier-picker button.on[data-tier="C"] { background: var(--ink-3); color: var(--bg); }
-.tier-picker.md button { width: 30px; height: 28px; }
+.tier-picker.md button { height: 28px; padding: 0 10px; }
 .tier-meter { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--mono); padding: 3px 9px 3px 3px; border-radius: 99px; border: 1px solid var(--line); }
 .tier-meter b { width: 20px; height: 20px; border-radius: 99px; display: grid; place-items: center; font-size: 11px; }
 .tier-meter span { font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--ink-3); }
@@ -863,3 +863,4 @@ button.vital:hover { border-color: var(--line-strong); transform: translateY(-1p
 .funnel.batches li { grid-template-columns: minmax(120px, 1.3fr) 1fr 40px 76px; }
 .funnel.batches small { white-space: nowrap; }
 @media (max-width: 720px) { .compare.weekly .compare-row > span:nth-child(3) { display: inline; } }
+.lead-hints { display: flex; flex-wrap: wrap; gap: 5px; }

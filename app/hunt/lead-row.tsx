@@ -7,12 +7,13 @@ import { ago } from "./model";
 import { TierPicker, useShortlist } from "./shortlist";
 import { Flag, FitRing, Icon } from "./ui";
 
-const BAD_SIGNAL = /German required|Dutch required|No sponsorship/;
+// Language and visa blockers already appear as hints (from lib/shortlist), so their raw tags are left out.
+const LANGUAGE_HINTED = /German required|Dutch required/;
 
 export function LeadRow({ lead, selected = false, compact = false, onSelect }: { lead: JobLead; selected?: boolean; compact?: boolean; onSelect?: () => void }) {
   const { radar, trackLead, hunt } = useWorkspace();
   const { tiers, setTier } = useShortlist();
-  const { tier, suggested, gate } = tierOf(lead, tiers);
+  const { tier, suggested, hints } = tierOf(lead, tiers);
   const age = leadAgeHours(lead);
   const fresh = age !== null && age <= FRESH_HOURS;
   const open = openAtCompany(lead.company, hunt.applications);
@@ -29,12 +30,11 @@ export function LeadRow({ lead, selected = false, compact = false, onSelect }: {
         {lead.postedAt && <span className={fresh ? "fresh" : "aged"} title={`Posted ${lead.postedAt.slice(0, 10)}${fresh ? " · within 48 hours: apply today" : " · older than 48 hours"}`}>{fresh ? <><Icon name="zap" size={12} />{Math.max(1, Math.round(age))}h</> : ago(lead.postedAt)}</span>}
       </p>
       {!compact && <p className="lead-tags">
-        {gate.pass
-          ? <span className="tag good" title={["Passes the gates: ≤3 years, not senior, language and visa OK", ...gate.notes].join(" · ")}><Icon name="check" size={12} />Pass{gate.notes.length ? ` · ${gate.notes[0]}` : ""}</span>
-          : <span className="tag" data-tone="bad" title={`Skip: ${gate.reasons.join(" · ")}`}>Skip · {gate.reasons[0]}{gate.reasons.length > 1 ? ` +${gate.reasons.length - 1}` : ""}</span>}
-        {open && <span className="tag" data-tone="warn" title={`One role per company: you already have ${open.position} (${open.status}) open here`}>Open at {open.company}</span>}
-        {lead.languageSignal && <span className="tag" data-tone={BAD_SIGNAL.test(lead.languageSignal) ? "bad" : "good"}>{lead.languageSignal}</span>}
-        {lead.visaSignal && <span className="tag" data-tone={BAD_SIGNAL.test(lead.visaSignal) ? "bad" : "good"}>{lead.visaSignal}</span>}
+        {hints.map((hint) => hint.tone === "good"
+          ? <span className="tag good" key={hint.text}>{hint.text}</span>
+          : <span className="tag" data-tone={hint.tone} key={hint.text}>{hint.text}</span>)}
+        {open && <span className="tag" data-tone="warn" title={`One role per company: you already have ${open.position} (${open.status}) open here`}>Already applied here</span>}
+        {lead.languageSignal && !LANGUAGE_HINTED.test(lead.languageSignal) && <span className="tag good">{lead.languageSignal}</span>}
         {skills.slice(0, 4).map((skill) => <span className="tag soft" key={skill}>{skill}</span>)}
       </p>}
     </div>
