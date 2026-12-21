@@ -7,7 +7,7 @@ import { useWorkspace } from "./context";
 import { EMPTY_FILTERS, filterLeads, type LeadFilters } from "../../lib/lead-filters";
 import { LeadFilterBar } from "./lead-filter-bar";
 import { LeadRow } from "./lead-row";
-import { TierAMeter, useShortlist } from "./shortlist";
+import { TierAMeter } from "./shortlist";
 import { ago, formatDateTime, isTerminal, pluralize } from "./model";
 import { api } from "./store";
 import { Avatar, Empty, Flag, Icon, Kbd, Segmented, useHotkeys } from "./ui";
@@ -23,7 +23,7 @@ function useLeadFilters(scope: string, initial: Partial<LeadFilters> = {}) {
     const base = { ...EMPTY_FILTERS, ...initial };
     if (typeof window === "undefined") return base;
     try { const stored = JSON.parse(localStorage.getItem(key) || "null"); if (!stored || typeof stored !== "object") return base;
-      delete stored.gate; // the old Pass/Skip switch: shortlisting no longer hides anything
+      delete stored.gate; delete stored.tier; // old Pass/Skip and pick filters: suggestions never filter leads
       return { ...base, ...stored }; } catch { return base; }
   });
   const update = (patch: Partial<LeadFilters>) => setFilters((current) => { const next = { ...current, ...patch }; localStorage.setItem(key, JSON.stringify(next)); return next; });
@@ -33,10 +33,9 @@ function useLeadFilters(scope: string, initial: Partial<LeadFilters> = {}) {
 export function Leads({ state: wanted, pool = "jobs" }: { state: "new" | "saved"; pool?: "jobs" | "phd" }) {
   const { radar, trackLead } = useWorkspace();
   const [filters, setFilter] = useLeadFilters(pool === "phd" ? `phd-${wanted}` : wanted);
-  const { tiers } = useShortlist();
   const [cursor, setCursor] = useState(0);
   const all = useMemo(() => ((pool === "phd" ? radar.state?.phdLeads : radar.state?.leads) || []).filter((lead) => lead.state === wanted), [radar.state, wanted, pool]);
-  const leads = useMemo(() => filterLeads(all, filters, undefined, tiers), [all, filters, tiers]);
+  const leads = useMemo(() => filterLeads(all, filters), [all, filters]);
   const active = Math.min(cursor, Math.max(leads.length - 1, 0));
   const current: JobLead | undefined = leads[active];
 
@@ -66,7 +65,7 @@ export function Leads({ state: wanted, pool = "jobs" }: { state: "new" | "saved"
         <button type="button" className="btn" onClick={() => void radar.scan("manual", pool === "phd" ? "phd" : "all")} title={pool === "phd" ? "Checks only the PhD sources (DAAD and university feeds)" : "Checks every company board and feed"} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
       </div>}
     </div>
-    <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} kind={pool} tiers={tiers} />
+    <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} kind={pool} />
     {radar.error && <p className="warn-box">{radar.error}</p>}
     {leads.length
       ? <div className="lead-list">{leads.map((lead, index) => <LeadRow key={lead.id} lead={lead} selected={index === active} onSelect={() => setCursor(index)} />)}</div>

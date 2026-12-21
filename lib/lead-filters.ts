@@ -1,6 +1,5 @@
 import type { JobLead } from "./types.ts";
 import { SUGGESTED_BOARDS } from "./job-sources.ts";
-import { tierOf } from "./shortlist.ts";
 
 /** Filters for the Discover lead lists. Pure, so they are unit-tested and shared by Discover and Focus. */
 export type LeadFilters = {
@@ -17,11 +16,10 @@ export type LeadFilters = {
   hideLanguage: boolean;
   hideNoVisa: boolean;
   fundedOnly: boolean;
-  tier: "" | "A" | "B" | "C";
   sort: "fit" | "newest";
 };
 
-export const EMPTY_FILTERS: LeadFilters = { query: "", group: "", company: "", country: "", role: "", seniority: "", workMode: "", posted: "", topic: "", minFit: 0, hideLanguage: false, hideNoVisa: false, fundedOnly: false, tier: "", sort: "fit" };
+export const EMPTY_FILTERS: LeadFilters = { query: "", group: "", company: "", country: "", role: "", seniority: "", workMode: "", posted: "", topic: "", minFit: 0, hideLanguage: false, hideNoVisa: false, fundedOnly: false, sort: "fit" };
 
 export const ROLE_TYPES: { id: string; label: string; pattern: RegExp }[] = [
   { id: "ai", label: "AI / LLM engineering", pattern: /\b(?:ai|a\.i\.|llm|genai|generative|gen ai|agent(?:ic|s)?|nlp|rag|prompt|applied scientist|research (?:engineer|scientist))\b/i },
@@ -62,7 +60,7 @@ export function groupOf(lead: Pick<JobLead, "id" | "provider">) {
 }
 
 const DAY = 86_400_000;
-export function filterLeads(leads: JobLead[], filters: LeadFilters, now = Date.now(), tiers: Record<string, string> = {}) {
+export function filterLeads(leads: JobLead[], filters: LeadFilters, now = Date.now()) {
   const query = filters.query.trim().toLowerCase();
   const role = ROLE_TYPES.find((entry) => entry.id === filters.role);
   const maxAge = { "1": DAY, "2": 2 * DAY, "7": 7 * DAY, "30": 30 * DAY }[filters.posted];
@@ -80,7 +78,6 @@ export function filterLeads(leads: JobLead[], filters: LeadFilters, now = Date.n
     if (filters.hideLanguage && /German required|Dutch required/.test(lead.languageSignal)) return false;
     if (filters.hideNoVisa && lead.visaSignal === "No sponsorship") return false;
     if (filters.fundedOnly && lead.visaSignal !== "Funded") return false;
-    if (filters.tier && tierOf(lead, tiers).tier !== filters.tier) return false;
     return true;
   }).sort(filters.sort === "newest"
     ? (a, b) => (b.postedAt || b.firstSeenAt).localeCompare(a.postedAt || a.firstSeenAt) || b.fitScore - a.fitScore
