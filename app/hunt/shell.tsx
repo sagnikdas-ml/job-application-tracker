@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { computeActions } from "../../lib/actions";
 import type { Application, JobLead } from "../../lib/types";
 import AddSheet, { type Draft } from "./add-sheet";
+import { appMetaMap, tierOf } from "../../lib/shortlist";
 import CommandPalette, { type Command } from "./command";
 import { type Route, type Space, type Workspace, WorkspaceContext } from "./context";
 import Discover from "./discover";
@@ -98,7 +99,14 @@ export default function Shell({ onLock }: { onLock: () => void }) {
     if (sheet.kind === "edit") return Boolean(await hunt.update(sheet.application.id, payload, "Saved"));
     try {
       const created = await hunt.create(payload);
-      if (sheet.lead) await radar.setLead(sheet.lead, "applied", undefined, created.id);
+      if (sheet.lead) {
+        await radar.setLead(sheet.lead, "applied", undefined, created.id);
+        // Keep the shortlist tier and the posting date with the application (settings.appMeta: no schema change).
+        const stored = hunt.settings.leadTiers;
+        const { tier } = tierOf(sheet.lead, stored && typeof stored === "object" ? stored as Record<string, string> : {});
+        const meta = appMetaMap(hunt.settings.appMeta);
+        void hunt.saveSettings({ appMeta: { ...meta, [created.id]: { tier, qualified: tier !== "C", postedAt: sheet.lead.postedAt || sheet.lead.firstSeenAt, leadId: sheet.lead.id } } });
+      }
       notify(`Added ${created.company}. Good luck!`);
       if (route.space === "pipeline") openApplication(created.id);
       return true;

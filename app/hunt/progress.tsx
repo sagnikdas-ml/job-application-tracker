@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { breakdown, funnel, median, responseTimes, type Breakdown } from "../../lib/insights";
 import { CONVERSATION_STATUSES, isRejected, type Application } from "../../lib/types";
+import { appMetaMap, isQualified, QUALIFIED_BATCH, qualifiedBatches, responded, weeklyFunnel } from "../../lib/shortlist";
 import { useWorkspace } from "./context";
 import { daysSince, pluralize, weekStart, weeklyCounts, streakOf, shortDate, DAY } from "./model";
 import { Empty, Flag, Icon, Segmented } from "./ui";
@@ -35,6 +36,15 @@ export default function Progress() {
   const rows = useMemo(() => breakdown(applications, DIMENSIONS.find((entry) => entry.id === dimension)!.key), [applications, dimension]);
   const sources = useMemo(() => breakdown(applications, (application) => application.source), [applications]);
   const countries = useMemo(() => breakdown(applications, countryOf), [applications]);
+  const meta = useMemo(() => appMetaMap(hunt.settings.appMeta), [hunt.settings.appMeta]);
+  const batches = useMemo(() => qualifiedBatches(applications, meta), [applications, meta]);
+  const weekly = useMemo(() => weeklyFunnel(applications, 8, weekStart).reverse(), [applications]);
+  const outreach = useMemo(() => {
+    const qualified = applications.filter((application) => isQualified(application, meta[application.id]));
+    const reached = qualified.filter((application) => ["Sent", "Replied", "Referred"].includes(meta[application.id]?.outreach || ""));
+    const rate = (list: Application[]) => list.length ? list.filter(responded).length / list.length : null;
+    return { qualified: qualified.length, reached: reached.length, withRate: rate(reached), withoutRate: rate(qualified.filter((application) => !reached.includes(application))) };
+  }, [applications, meta]);
 
   if (!applications.length) return <div className="page"><header className="page-head"><h1>Progress</h1></header><Empty icon="progress" title="Nothing to measure yet" action={<button type="button" className="btn primary" onClick={() => navigate("settings", "data")}>Import your history</button>}>Add a few applications, or import your spreadsheet, and this page shows what&apos;s working.</Empty></div>;
 
@@ -97,6 +107,33 @@ export default function Progress() {
           <small>{index ? percent(stage.count / Math.max(stages[index - 1].count, 1)) : ""}</small>
         </li>)}</ol>
         <p className="muted small">“Heard back” is any reply, rejections included. Ghosted applications never count as a reply.</p>
+      </section>
+    </div>
+
+    <div className="progress-grid">
+      <section className="card">
+        <div className="card-head"><h2>Weekly funnel</h2></div>
+        <div className="compare weekly">
+          <div className="compare-row head"><span>Week of</span><span>Applied</span><span>Replied</span><span>Screen</span><span>Interview</span></div>
+          {weekly.map((week) => <div className="compare-row" key={week.start}>
+            <span className="compare-key">{week.start === start ? "This week" : shortDate(new Date(week.start).toISOString())}</span>
+            <span>{week.applied}</span><span>{week.responded}</span><span>{week.screen}</span><span>{week.interview}</span>
+          </div>)}
+        </div>
+        <p className="muted small">Each row follows the applications sent that week, so recent weeks fill in as replies arrive.</p>
+      </section>
+
+      <section className="card">
+        <div className="card-head"><h2>Reply rate per {QUALIFIED_BATCH} qualified</h2></div>
+        {batches.length
+          ? <ol className="funnel batches">{batches.map((batch, index) => <li key={batch.from}>
+            <span>#{index + 1} · {shortDate(batch.from)}–{shortDate(batch.to)}</span>
+            <div className="bar"><i style={{ width: percent(batch.rate) }} /></div>
+            <b>{percent(batch.rate)}</b>
+            <small>{batch.responded}/{batch.total}{batch.complete ? "" : " so far"}</small>
+          </li>)}</ol>
+          : <p className="muted">No qualified applications yet.</p>}
+        <p className="muted small">Qualified means tier A or B (or fit 60+ for applications added before tiers). Under ~5% after a full batch of {QUALIFIED_BATCH}: change the CV or the targeting before sending more.{outreach.reached > 0 && outreach.withRate !== null && outreach.withoutRate !== null ? ` With a referral or outreach message: ${percent(outreach.withRate)} replied (${outreach.reached}); without: ${percent(outreach.withoutRate)}.` : ""}</p>
       </section>
     </div>
 
