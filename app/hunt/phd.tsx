@@ -28,6 +28,34 @@ function BookmarkletLink() {
   return <a ref={ref} className="btn sm bookmarklet" onClick={(event) => event.preventDefault()} title="Drag me to your bookmarks bar"><Icon name="graduation" size={14} />Send to hunt</a>;
 }
 
+/** For browsers without a bookmarks bar to drag to (Zen, Arc, mobile): copy the code and make the bookmark by hand. */
+function BookmarkletSetup() {
+  const { notify } = useWorkspace();
+  const [code, setCode] = useState("");
+  const [open, setOpen] = useState(false);
+  async function copy() {
+    const value = bookmarklet(window.location.origin);
+    setCode(value);
+    setOpen(true);
+    try { await navigator.clipboard.writeText(value); notify("Bookmark code copied"); }
+    catch { notify("Select the code below and copy it"); }
+  }
+  return <>
+    <div className="bookmarklet-actions">
+      <BookmarkletLink />
+      <button type="button" className="btn sm" onClick={() => void copy()}><Icon name="copy" size={14} />Copy code</button>
+    </div>
+    {open && <div className="bookmarklet-steps">
+      <ol>
+        <li>Open your bookmarks manager: <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>O</kbd> in Zen or Firefox (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> on Windows), or <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>B</kbd> in Chrome.</li>
+        <li>Add a new bookmark (Zen/Firefox: right-click a folder → <b>Add Bookmark…</b>). Name it <b>Send to hunt</b>, paste the copied code as its URL, and in Zen/Firefox type <b>hunt</b> as its keyword.</li>
+        <li>On a DAAD search or offer page, click the bookmark, or in Zen just type <b>hunt</b> in the address bar and press Enter.</li>
+      </ol>
+      <textarea readOnly value={code} rows={3} onFocus={(event) => event.currentTarget.select()} aria-label="Bookmark code" />
+    </div>}
+  </>;
+}
+
 function DaadImport() {
   const { radar, navigate } = useWorkspace();
   const [status, setStatus] = useState<{ found: number; matched: number; added: number; url: string } | null>(null);
@@ -100,8 +128,8 @@ function Sources() {
         <button type="submit" className="btn primary">Add feed</button>
       </form>
       <div className="daad-import">
-        <div><b>DAAD from your browser</b><span>DAAD blocks automated requests, so bring its positions in yourself: drag this button to your bookmarks bar, open the <a href="https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/" target="_blank" rel="noreferrer">PhDGermany database</a>, search (for example “machine learning”), and click the bookmark. The positions on that page, or the one offer you&apos;re viewing, are matched and added here.</span></div>
-        <BookmarkletLink />
+        <div><b>DAAD from your browser</b><span>DAAD blocks automated requests, so bring its positions in yourself: drag <b>Send to hunt</b> to your bookmarks bar (or use <b>Copy code</b> to add it by hand, for browsers like Zen), open the <a href="https://www.daad.de/en/studying-in-germany/phd-studies-research/phd-germany/" target="_blank" rel="noreferrer">PhDGermany database</a>, search (for example “machine learning”), and click the bookmark. The positions on that page, or the one offer you&apos;re viewing, are matched and added here.</span></div>
+        <BookmarkletSetup />
       </div>
       {feeds.length ? <ul className="board-list">{feeds.map((feed) => <li key={feed.id} data-paused={!feed.enabled}>
         <Avatar name={feed.company} size={28} />
