@@ -121,15 +121,15 @@ export default function Focus({ actions }: { actions: ActionItem[] }) {
   const quiet = useMemo(() => applications.filter((application) => application.status === "Applied" && !isTerminal(application.status) && quietDays(application) > STALE_AFTER_DAYS && !isFuture(application.nextActionAt)).sort((a, b) => quietDays(b) - quietDays(a)), [applications]);
   const minScore = radar.state?.settings.minScore ?? 0;
   const { tiers } = useShortlist();
-  // Shortlist first: leads that pass the gates, by tier and then fit.
+  // Suggested order: top picks first, then by fit. Nothing is hidden.
   const fresh = useMemo(() => (radar.state?.leads || []).filter((lead) => lead.state === "new" && lead.fitScore >= minScore).map((lead) => ({ lead, rank: tierOf(lead, tiers) }))
-    .filter((entry) => entry.rank.gate.pass).sort((a, b) => a.rank.tier.localeCompare(b.rank.tier) || b.lead.fitScore - a.lead.fitScore).map((entry) => entry.lead), [radar.state, minScore, tiers]);
+    .sort((a, b) => a.rank.tier.localeCompare(b.rank.tier) || b.lead.fitScore - a.lead.fitScore).map((entry) => entry.lead), [radar.state, minScore, tiers]);
   const strong = fresh.filter((lead) => tierOf(lead, tiers).tier === "A").length;
   const urgent = actions.filter((item) => item.dueInDays <= 0).length;
 
   const summary = actions.length
-    ? `${urgent ? `${pluralize(urgent, "thing")} need${urgent === 1 ? "s" : ""} you today` : `${pluralize(actions.length, "thing")} coming up`}${strong ? `, and ${strong} Tier A ${strong === 1 ? "lead is" : "leads are"} waiting.` : "."}`
-    : strong ? `Nothing urgent. ${strong} Tier A ${strong === 1 ? "lead is" : "leads are"} waiting — a good moment to apply.` : "Nothing urgent. A good moment to apply somewhere new.";
+    ? `${urgent ? `${pluralize(urgent, "thing")} need${urgent === 1 ? "s" : ""} you today` : `${pluralize(actions.length, "thing")} coming up`}${strong ? `, and ${strong} top-pick ${strong === 1 ? "lead is" : "leads are"} waiting.` : "."}`
+    : strong ? `Nothing urgent. ${strong} top-pick ${strong === 1 ? "lead is" : "leads are"} waiting — a good moment to apply.` : "Nothing urgent. A good moment to apply somewhere new.";
 
   return <div className="page focus">
     <header className="page-head">
@@ -163,7 +163,7 @@ export default function Focus({ actions }: { actions: ActionItem[] }) {
 
       <div className="col">
         <section className="card">
-          <div className="card-head"><div><h2>Fresh leads{fresh.length ? <span className="count">{fresh.length}</span> : null}</h2><p>{radar.state?.lastScan?.at ? `Scanned ${new Date(radar.state.lastScan.at).toDateString() === new Date().toDateString() ? "today" : formatDate(radar.state.lastScan.at)} · gates passed, tier A first` : "From your job boards, scored against your profile"}</p></div>
+          <div className="card-head"><div><h2>Fresh leads{fresh.length ? <span className="count">{fresh.length}</span> : null}</h2><p>{radar.state?.lastScan?.at ? `Scanned ${new Date(radar.state.lastScan.at).toDateString() === new Date().toDateString() ? "today" : formatDate(radar.state.lastScan.at)} · top picks first` : "From your job boards, scored against your profile"}</p></div>
             <button type="button" className="icon-btn" onClick={() => void radar.scan()} disabled={Boolean(radar.scanning)} title="Scan now" aria-label="Scan now"><Icon name="refresh" size={17} className={radar.scanning ? "spin" : ""} /></button>
           </div>
           {fresh.length
