@@ -18,6 +18,10 @@ export function FitCard({ analysis, onUse }: { analysis: JobAnalysis; onUse?: ()
       </div>
       {onUse && <button type="button" className="btn sm" onClick={onUse}>Use these</button>}
     </div>
+    <dl className="fit-parts" aria-label="How the score adds up">
+      {([["Skills", analysis.parts.skills, 45], ["Role", analysis.parts.role, 25], ["Experience", analysis.parts.experience, 15], ["Language & visa", analysis.parts.access, 15]] as const).map(([label, value, max]) =>
+        <div key={label}><dt>{label}</dt><dd><i style={{ width: `${Math.max(0, Math.min(100, (value / max) * 100))}%` }} data-low={value < max / 2} /></dd><b>{value}/{max}</b></div>)}
+    </dl>
     {analysis.flags.length > 0 && <ul className="fit-flags">{analysis.flags.map((flag) => <li key={flag.text} data-tone={flag.tone}><Icon name={flag.tone === "good" ? "check" : flag.tone === "bad" ? "x" : "clock"} size={13} strokeWidth={2.2} />{flag.text}</li>)}</ul>}
     <div className="fit-skills">
       <div><small>You match</small><p>{analysis.matched.length ? analysis.matched.map((skill) => <span className="tag good" key={skill}>{skill}</span>) : <em>No profile skills detected</em>}</p></div>
