@@ -864,3 +864,10 @@ button.vital:hover { border-color: var(--line-strong); transform: translateY(-1p
 .funnel.batches small { white-space: nowrap; }
 @media (max-width: 720px) { .compare.weekly .compare-row > span:nth-child(3) { display: inline; } }
 .lead-hints { display: flex; flex-wrap: wrap; gap: 5px; }
+.fit-parts { display: grid; gap: 5px; margin: 10px 0 4px; }
+.fit-parts > div { display: grid; grid-template-columns: 110px 1fr 48px; align-items: center; gap: 10px; font-size: 12.5px; }
+.fit-parts dt { color: var(--ink-3); font-weight: 550; }
+.fit-parts dd { margin: 0; height: 6px; border-radius: 99px; background: var(--bg-sunk); overflow: hidden; }
+.fit-parts dd i { display: block; height: 100%; background: var(--good); border-radius: 99px; }
+.fit-parts dd i[data-low="true"] { background: var(--warn); }
+.fit-parts b { font: 600 12px var(--mono); text-align: right; }
