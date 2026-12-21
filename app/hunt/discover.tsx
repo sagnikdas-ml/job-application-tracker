@@ -7,6 +7,8 @@ import { useWorkspace } from "./context";
 import { EMPTY_FILTERS, filterLeads, type LeadFilters } from "../../lib/lead-filters";
 import { LeadFilterBar } from "./lead-filter-bar";
 import { LeadRow } from "./lead-row";
+import { TierAMeter, useShortlist } from "./shortlist";
+import { tierOf } from "../../lib/shortlist";
 import { ago, formatDateTime, isTerminal, pluralize } from "./model";
 import { api } from "./store";
 import { Avatar, Empty, Flag, Icon, Kbd, Segmented, useHotkeys } from "./ui";
@@ -16,11 +18,12 @@ const COUNTRY_CHOICES = ["Europe", "Germany", "Netherlands", "Ireland", "Austria
 const PROVIDER_LABEL: Record<string, string> = { ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU", personio: "Personio", recruitee: "Recruitee", smartrecruiters: "SmartRecruiters", workable: "Workable", teamtailor: "Teamtailor", workday: "Workday", successfactors: "SAP SuccessFactors", eightfold: "Eightfold", amazon: "Amazon Jobs", arbeitnow: "Arbeitnow" };
 
 const FILTERS_KEY = "hunt-lead-filters";
-function useLeadFilters(scope: string) {
+function useLeadFilters(scope: string, initial: Partial<LeadFilters> = {}) {
   const key = `${FILTERS_KEY}-${scope}`;
   const [filters, setFilters] = useState<LeadFilters>(() => {
-    if (typeof window === "undefined") return EMPTY_FILTERS;
-    try { const stored = JSON.parse(localStorage.getItem(key) || "null"); return stored && typeof stored === "object" ? { ...EMPTY_FILTERS, ...stored } : EMPTY_FILTERS; } catch { return EMPTY_FILTERS; }
+    const base = { ...EMPTY_FILTERS, ...initial };
+    if (typeof window === "undefined") return base;
+    try { const stored = JSON.parse(localStorage.getItem(key) || "null"); return stored && typeof stored === "object" ? { ...base, ...stored } : base; } catch { return base; }
   });
   const update = (patch: Partial<LeadFilters>) => setFilters((current) => { const next = { ...current, ...patch }; localStorage.setItem(key, JSON.stringify(next)); return next; });
   return [filters, update] as const;
@@ -28,10 +31,17 @@ function useLeadFilters(scope: string) {
 
 export function Leads({ state: wanted, pool = "jobs" }: { state: "new" | "saved"; pool?: "jobs" | "phd" }) {
   const { radar, trackLead } = useWorkspace();
-  const [filters, setFilter] = useLeadFilters(pool === "phd" ? `phd-${wanted}` : wanted);
+  // Job leads open on the shortlist (gates passed); the gate switch sits in the toolbar.
+  const [filters, setFilter] = useLeadFilters(pool === "phd" ? `phd-${wanted}` : wanted, pool === "jobs" ? { gate: "pass" } : {});
+  const { tiers } = useShortlist();
   const [cursor, setCursor] = useState(0);
   const all = useMemo(() => ((pool === "phd" ? radar.state?.phdLeads : radar.state?.leads) || []).filter((lead) => lead.state === wanted), [radar.state, wanted, pool]);
-  const leads = useMemo(() => filterLeads(all, filters), [all, filters]);
+  const leads = useMemo(() => filterLeads(all, filters, undefined, tiers), [all, filters, tiers]);
+  const gateCounts = useMemo(() => {
+    const rest = filterLeads(all, { ...filters, gate: "" }, undefined, tiers);
+    const passed = rest.filter((lead) => tierOf(lead, tiers).gate.pass).length;
+    return { pass: passed, skip: rest.length - passed, all: rest.length };
+  }, [all, filters, tiers]);
   const active = Math.min(cursor, Math.max(leads.length - 1, 0));
   const current: JobLead | undefined = leads[active];
 
@@ -52,15 +62,21 @@ export function Leads({ state: wanted, pool = "jobs" }: { state: "new" | "saved"
     <div className="toolbar">
       <div className="toolbar-filters">
         <label className="lead-search"><Icon name="search" size={15} /><input type="search" value={filters.query} onChange={(event) => setFilter({ query: event.target.value })} placeholder="Search roles, companies, skills" aria-label="Search leads" /></label>
+        {pool === "jobs" && <Segmented label="Shortlist gates" value={filters.gate || "all"} onChange={(value) => setFilter({ gate: value === "all" ? "" : value })} options={[
+          { id: "pass", label: <span className="seg-icon" title="Clears the gates: at most 3 years asked, not senior or lead, no fluent German or Dutch, no 'no sponsorship' abroad"><Icon name="check" size={14} />Pass</span>, count: gateCounts.pass },
+          { id: "skip", label: <span className="seg-icon" title="Fails at least one gate; each row says why"><Icon name="x" size={14} />Skip</span>, count: gateCounts.skip },
+          { id: "all", label: "All", count: gateCounts.all },
+        ]} />}
         <Segmented label="Minimum fit" value={String(filters.minFit)} onChange={(value) => setFilter({ minFit: Number(value) })} options={[{ id: "0", label: "Any fit" }, { id: "60", label: "60+" }, { id: "75", label: "75+" }]} />
         <Segmented label="Sort" value={filters.sort} onChange={(value) => setFilter({ sort: value })} options={[{ id: "fit", label: <span className="seg-icon" title="Best fit first"><Icon name="star" size={14} />Fit</span> }, { id: "newest", label: <span className="seg-icon" title="Newest first"><Icon name="clock" size={14} />New</span> }]} />
       </div>
       {wanted === "new" && <div className="scan-box">
+        {pool === "jobs" && <TierAMeter />}
         <span className="muted">{radar.scanning ? `Scanning ${radar.scanning}` : last?.at ? `Last scan ${ago(last.at) === "today" ? "today" : `${ago(last.at)} ago`}${last.trigger === "scheduled" ? " (daily 10:00 scan)" : ""}${last.errors.length ? ` · ${last.errors.length} sources failed` : ""}` : "Not scanned yet"}</span>
         <button type="button" className="btn" onClick={() => void radar.scan("manual", pool === "phd" ? "phd" : "all")} title={pool === "phd" ? "Checks only the PhD sources (DAAD and university feeds)" : "Checks every company board and feed"} disabled={Boolean(radar.scanning)}><Icon name="refresh" size={15} className={radar.scanning ? "spin" : ""} />{radar.scanning ? "Scanning…" : "Scan now"}</button>
       </div>}
     </div>
-    <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} kind={pool} />
+    <LeadFilterBar all={all} shown={leads.length} filters={filters} onChange={setFilter} kind={pool} tiers={tiers} />
     {radar.error && <p className="warn-box">{radar.error}</p>}
     {leads.length
       ? <div className="lead-list">{leads.map((lead, index) => <LeadRow key={lead.id} lead={lead} selected={index === active} onSelect={() => setCursor(index)} />)}</div>

@@ -7,6 +7,7 @@ import { mailtoLink, renderTemplate, TEMPLATES, type TemplateId } from "../../li
 import type { Application } from "../../lib/types";
 import { useWorkspace } from "./context";
 import { FitCard, PermitCheck } from "./fit";
+import { ShortlistStrip } from "./shortlist";
 import { CLOSE_OPTIONS, DAY, dateInput, dateTimeInput, daysFromNow, formatDate, formatDateTime, fromDateInput, isFuture, isTerminal, relative, STAGES, stageIndex, stageLabel, toneOf } from "./model";
 import { Avatar, copyText, Flag, Icon, Menu, StageChip } from "./ui";
 
@@ -220,6 +221,7 @@ export default function ApplicationPane({ application, tab: routeTab, onClose }:
     </header>
     <Stepper application={application} />
     <NextStep key={`${application.id}-${application.nextActionAt}`} application={application} />
+    <ShortlistStrip application={application} />
     <nav className="tabs" role="tablist">{TABS.map((entry) => <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} className={tab === entry.id ? "on" : ""} onClick={() => setTab(entry.id)}>
       {entry.label}{entry.id === "interviews" && application.interviews.length ? <span className="count">{upcoming || application.interviews.length}</span> : null}
     </button>)}</nav>
