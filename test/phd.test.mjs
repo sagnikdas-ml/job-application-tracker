@@ -138,3 +138,16 @@ test("DAAD bookmarklet import: an offer page and a results page", () => {
   const leads = scorePhd(jobs, "feed", DAAD_PHD_FEED.url, phdSettings({}));
   assert.ok(leads.some((lead) => lead.id === `phd:feed:${DAAD_PHD_FEED.url}:10600` && /Deadline 2099-01-31/.test(lead.snippet)));
 });
+
+test("university job-listing pages: doctoral links are read, and German/Swiss PhD posts count as salaried", () => {
+  const html = `<html><body><nav><a href="/en/">Home</a><a href="/en/phd-program">PhD program overview</a></nav>
+<ul><li><a href="/en/jobs/123">Doctoral Position in Multilingual NLP and Large Language Models</a><span>Department of Computer Science</span></li>
+<li><a href="https://inf.ethz.ch/jobs/456">PhD position: Trustworthy machine learning and LLM evaluation</a></li>
+<li><a href="/en/jobs/789">Administrative Assistant, Finance Office</a></li></ul></body></html>`;
+  const jobs = parseFeed("https://inf.ethz.ch/department/open-positions.html", "ETH Zurich · Computer Science", html);
+  assert.deepEqual(jobs.map((job) => job.url), ["https://inf.ethz.ch/en/jobs/123", "https://inf.ethz.ch/jobs/456"]);
+  assert.equal(jobs[0].country, "Switzerland");
+  const leads = scorePhd(jobs, "feed", "https://inf.ethz.ch/department/open-positions.html", phdSettings({}));
+  assert.equal(leads.length, 2);
+  assert.ok(leads.every((lead) => lead.visaSignal === "Funded"));
+});
