@@ -827,3 +827,11 @@ button.vital:hover { border-color: var(--line-strong); transform: translateY(-1p
 .daad-import a:not(.btn) { text-decoration: underline; }
 .bookmarklet { cursor: grab; white-space: nowrap; }
 .import-card { max-width: 720px; }
+.daad-import { flex-wrap: wrap; }
+.bookmarklet-actions { display: flex; gap: 8px; }
+.bookmarklet-steps { flex-basis: 100%; display: grid; gap: 10px; font-size: 13px; color: var(--ink-2); }
+.bookmarklet-steps ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.bookmarklet-steps kbd { font: 600 11px/1 ui-monospace, monospace; padding: 2px 5px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface); }
+.bookmarklet-steps textarea { width: 100%; font: 12px/1.4 ui-monospace, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink-2); resize: vertical; }
+.daad-import > .bookmarklet-actions { flex: none; display: flex; gap: 8px; }
+.daad-import > .bookmarklet-steps { flex: 0 0 100%; display: grid; }
