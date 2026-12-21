@@ -4,6 +4,7 @@ import { type ClipboardEvent, type FormEvent, useMemo, useState } from "react";
 import { normalizeCompanyName } from "../../lib/company-catalog";
 import { analyzeJob } from "../../lib/fit";
 import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS, RESUME_VERSIONS, VISA_OPTIONS, type Application } from "../../lib/types";
+import { openAtCompany } from "../../lib/shortlist";
 import { parseSalaryMin } from "../../lib/visa";
 import { CITY_SUGGESTIONS } from "./cities";
 import { FitCard, PermitCheck } from "./fit";
@@ -50,6 +51,8 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
     if (!company || !position) return null;
     return applications.find((entry) => entry.id !== application?.id && normalizeCompanyName(entry.company) === company && entry.position.trim().toLowerCase() === position) || null;
   }, [applications, application, fields.company, fields.position]);
+  // One role per company: warn when another application here is still open.
+  const sameCompany = useMemo(() => duplicate ? null : openAtCompany(fields.company, applications, application?.id), [duplicate, fields.company, applications, application]);
   const salaryMin = parseSalaryMin(fields.salaryRange);
 
   /** Only fills empty fields, so nothing typed by hand is overwritten. */
@@ -141,6 +144,7 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
       </div>}
       {note && <p className="form-note" role="status">{note}</p>}
       {duplicate && <p className="warn-box"><Icon name="bell" size={15} />You already have <b>{duplicate.company} · {duplicate.position}</b> ({duplicate.status}, {formatDate(duplicate.appliedAt)}). Saving adds a second one.</p>}
+      {sameCompany && <p className="warn-box"><Icon name="bell" size={15} />You already have an open application at <b>{sameCompany.company}</b>: {sameCompany.position} ({sameCompany.status}). One role per company works best, so pick the closer match.</p>}
       {analysis && <FitCard analysis={analysis} onUse={useAnalysis} />}
 
       <div className="grid-2">
