@@ -58,6 +58,7 @@ const TOPICS: { label: string; weight: number; pattern: RegExp }[] = [
 /** Topic names, for the PhD section's Topic filter. */
 export const PHD_TOPICS = TOPICS.map((topic) => topic.label);
 const FUNDED = /\b(?:fully[- ]funded|funded (?:position|phd|studentship|doctoral)|funding (?:is )?(?:available|provided)|stipends?|scholarships?|studentships?|bursary|fellowships?|tuition fees? (?:are |will be )?(?:covered|paid|waived)|tv-?l|tv-?öd|tv entgo|e ?13|eg ?13|entgeltgruppe|pay (?:group|grade|scale)|remuneration|salary|gehalt|vergütung|bezahlung|employment contract|paid position|cdd|full[- ]time position|marie (?:skłodowska-)?curie|msca)\b/i;
+const SALARIED_PHD_COUNTRIES = new Set(["Germany", "Switzerland", "Netherlands", "Denmark", "Sweden", "Norway", "Finland", "Austria", "Luxembourg", "Belgium"]);
 // No funding: the candidate pays or brings their own money.
 const UNFUNDED = /\b(?:self[- ]funded|unfunded|not funded|no funding|without funding|own funding|bring (?:their|your) own funding|must (?:secure|obtain) (?:their|your) own funding|fees? apply|tuition fees? (?:of|are) (?:£|€|\$)|competition[- ]funded)\b/i;
 // A university research post (wissenschaftliche Mitarbeiterin, research associate) is a paid contract even when the ad names no pay grade.
@@ -106,12 +107,14 @@ export function scorePhd(jobs: RawJob[], provider: string, source: string, setti
     const analysis = analyzePhd(job.title, job.description);
     if (analysis.deadline && Date.parse(analysis.deadline) + 86_400_000 < now) continue;
     if (analysis.score < settings.minScore) continue;
-    if (settings.fundedOnly && !analysis.funded) continue;
-    const flags = [analysis.funded ? "Funded" : "", analysis.deadline ? `Deadline ${analysis.deadline}` : ""].filter(Boolean);
+    // In these countries a doctoral position is a salaried job (or a funded fellowship), unless the ad says otherwise.
+    const funded = analysis.funded || (SALARIED_PHD_COUNTRIES.has(job.country) && !UNFUNDED.test(`${job.title}\n${job.description}`));
+    if (settings.fundedOnly && !funded) continue;
+    const flags = [funded ? "Funded" : "", analysis.deadline ? `Deadline ${analysis.deadline}` : ""].filter(Boolean);
     out.push({
       id: `phd:${provider}:${source}:${job.externalId}`.slice(0, 300), provider, company: job.company || source, title: job.title, location: job.location, country: job.country,
       url: job.url, postedAt: job.postedAt, snippet: [analysis.topics.slice(0, 6).join(", "), flags.join(" · ")].filter(Boolean).join(" — "),
-      fitScore: analysis.score, visaSignal: analysis.funded ? "Funded" : "", languageSignal: analysis.language,
+      fitScore: analysis.score, visaSignal: funded ? "Funded" : "", languageSignal: analysis.language,
     });
   }
   return out;
@@ -133,5 +136,23 @@ export const SUGGESTED_PHD_FEEDS: { name: string; url: string }[] = [
   { name: "Nature Careers · PhD positions", url: "https://www.nature.com/naturecareers/jobsrss/?JobType=24" },
   { name: "Nature Careers · PhD in machine learning", url: "https://www.nature.com/naturecareers/jobsrss/?JobType=24&Keywords=machine+learning" },
 ];
+/**
+ * Top universities in Germany and Switzerland (Sagnik's list, Dec 2026). Job feeds where the university has one,
+ * otherwise its job-listing page, whose links to doctoral and research posts are read.
+ */
+export const UNIVERSITY_PHD_SOURCES: { name: string; url: string }[] = [
+  { name: "TU Munich (TUM)", url: "https://portal.mytum.de/jobs/asRss" },
+  { name: "University of Tübingen", url: "https://uni-tuebingen.de/en/university/careers/job-vacancies/feed.xml" },
+  { name: "TU Berlin", url: "https://www.jobs.tu-berlin.de/en/job-postings.atom" },
+  { name: "Karlsruhe Institute of Technology (KIT)", url: "https://www.kit.edu/career/jobs.php" },
+  { name: "University of Bonn", url: "https://www.uni-bonn.de/en/university/working-at-the-university/job-opportunities/vacancies" },
+  { name: "University of Freiburg", url: "https://uni-freiburg.de/en/jobs/" },
+  { name: "Cyber Valley (Stuttgart · Tübingen AI)", url: "https://www.cyber-valley.de/en/jobs" },
+  { name: "DKFZ Heidelberg", url: "https://www.dkfz.de/xml/rssfeed/2.0/jobs.php" },
+  { name: "ETH Zurich · Computer Science", url: "https://inf.ethz.ch/department/open-positions.html" },
+  { name: "EPFL · PhD positions", url: "https://epfl.ch/about/working/working-at-epfl/job-openings/phd-student" },
+];
+SUGGESTED_PHD_FEEDS.push(...UNIVERSITY_PHD_SOURCES);
+
 /** UK feeds suggested before Dec 2026; UK studentships pay less, so they are no longer suggested. */
 export const RETIRED_PHD_FEEDS = ["https://jobs.leeds.ac.uk/RSS/rss.aspx", "https://jobs.soton.ac.uk/RSS", "https://jobs.surrey.ac.uk/RSS/rss.aspx", "https://hr-jobs.lancaster.ac.uk/RSS"];

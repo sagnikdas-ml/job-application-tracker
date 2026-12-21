@@ -2,7 +2,7 @@ import { handle, json, readJson } from "../../../lib/api";
 import { deleteBoard, getSettings, listBoards, listLeads, markBoardScanned, setLeadState, setSettings, upsertBoard, upsertLeads } from "../../../lib/db";
 import { BOARD_GROUPS, detectBoard, PROVIDERS, SUGGESTED_BOARDS, type Provider } from "../../../lib/job-sources";
 import { cleanContact, FUNDING_PROVIDER, fundingSettings, isFundingLeadId, SUGGESTED_FUNDING_FEEDS, type StartupContact } from "../../../lib/funding";
-import { DAAD_PHD_FEED, FUNDED_PHD_COUNTRIES, isPhdLeadId, phdSettings, SUGGESTED_PHD_FEEDS } from "../../../lib/phd";
+import { DAAD_PHD_FEED, FUNDED_PHD_COUNTRIES, UNIVERSITY_PHD_SOURCES, isPhdLeadId, phdSettings, SUGGESTED_PHD_FEEDS } from "../../../lib/phd";
 import { radarSettings, scanRadar } from "../../../lib/radar";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +26,11 @@ async function state(db: Parameters<typeof listBoards>[0]) {
   if (!settings.phdFinderAdded) {
     await upsertBoard(db, { company: "PhDFinder (many DAAD adverts)", provider: "feed", slug: "https://phdfinder.com/feed/" });
     settings = await setSettings(db, { phdFinderAdded: true });
+  }
+  // Top German and Swiss universities (Dec 2026), added once.
+  if (!settings.phdUniversitiesAdded) {
+    for (const feed of UNIVERSITY_PHD_SOURCES) await upsertBoard(db, { company: feed.name, provider: "feed", slug: feed.url });
+    settings = await setSettings(db, { phdUniversitiesAdded: true });
   }
   // The funding news feeds are added once too.
   if (!settings.fundingFeedsAdded) {

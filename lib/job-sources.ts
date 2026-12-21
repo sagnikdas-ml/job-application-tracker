@@ -339,6 +339,8 @@ export function parseFeed(feedUrl: string, source: string, body: string): RawJob
   const atom = blocks.length ? [] : [...body.matchAll(/<entry[\s>][\s\S]*?<\/entry>/gi)].map((match) => match[0]);
   // Job-board XML exports (Helmholtz: <jobs><job>…</job></jobs>) work too.
   const entries = blocks.length ? blocks : atom.length ? atom : [...body.matchAll(/<job[\s>][\s\S]*?<\/job>/gi)].map((match) => match[0]);
+  // No feed at all: a university's job-listing web page. Its links to research and doctoral posts become entries.
+  if (!entries.length && /<html[\s>]|<body[\s>]|<a\s/i.test(body)) return parseListingPage(feedUrl, source, body, fallbackCountry);
   return entries.map((block) => {
     const link = decodeEntities(feedTag(block, "link") || block.match(/<link[^>]+href="([^"]+)"/i)?.[1] || feedTag(block, "applicationUrl") || feedTag(block, "url") || feedTag(block, "guid"));
     const jobType = htmlToText(feedTag(block, "jobType"));
@@ -355,6 +357,22 @@ export function parseFeed(feedUrl: string, source: string, body: string): RawJob
     const time = Date.parse(date);
     return { externalId: (feedTag(block, "guid") || feedTag(block, "requisitionNumber") || link || title).slice(-200), company: htmlToText(feedTag(block, "company") || feedTag(block, "employer") || feedTag(block, "employerName") || "") || source, title, location: location || country, country, url: link, postedAt: Number.isFinite(time) ? new Date(time).toISOString() : "", description };
   }).filter((job) => job.title && job.url);
+}
+
+const RESEARCH_POST = /ph\.?\s?d|doctoral|doctorate|doktorand|promotion|wissenschaftliche\S* mitarbeit|research (?:assistant|associate)|early[- ]stage researcher|graduate (?:research|school)|fellowship/i;
+/** Links on a job-listing page whose text names a research or doctoral post (navigation and other links are skipped). */
+export function parseListingPage(pageUrl: string, source: string, html: string, country = ""): RawJob[] {
+  const jobs = new Map<string, RawJob>();
+  for (const match of html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]{0,800}?)<\/a>/gi)) {
+    const title = htmlToText(match[2]).replace(/\s+/g, " ").trim();
+    if (title.length < 15 || title.length > 220 || !RESEARCH_POST.test(title) || /^(?:open positions|phd program|doctoral program|doctoral school|apply|more|read more)/i.test(title)) continue;
+    let url = "";
+    try { url = new URL(decodeEntities(match[1]), pageUrl).toString(); } catch { continue; }
+    if (!/^https?:/.test(url) || jobs.has(url)) continue;
+    const after = htmlToText(html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 600)).slice(0, 300);
+    jobs.set(url, { externalId: url.slice(-200), company: source, title, location: country, country: normalizeCountry("", title) || country, url, postedAt: "", description: after });
+  }
+  return [...jobs.values()];
 }
 
 /** Bundesagentur für Arbeit job search (Germany's federal job board). */
