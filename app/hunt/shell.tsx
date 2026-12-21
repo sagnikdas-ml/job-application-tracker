@@ -9,6 +9,7 @@ import { type Route, type Space, type Workspace, WorkspaceContext } from "./cont
 import Discover from "./discover";
 import { fundingDetails } from "../../lib/funding";
 import Funding from "./funding";
+import { PHD_SECTION_ENABLED } from "../../lib/phd";
 import Phd from "./phd";
 import Focus from "./focus";
 import { Wordmark } from "./login";
@@ -24,7 +25,7 @@ const SPACES: { id: Space; label: string; icon: IconName; hint: string }[] = [
   { id: "focus", label: "Focus", icon: "focus", hint: "What needs you today" },
   { id: "pipeline", label: "Pipeline", icon: "pipeline", hint: "Every application" },
   { id: "discover", label: "Discover", icon: "discover", hint: "New roles to triage" },
-  { id: "phd", label: "PhD", icon: "graduation", hint: "PhD positions" },
+  ...(PHD_SECTION_ENABLED ? [{ id: "phd" as Space, label: "PhD", icon: "graduation" as IconName, hint: "PhD positions" }] : []),
   { id: "funding", label: "Funding", icon: "rocket", hint: "German startups that just raised money" },
   { id: "progress", label: "Progress", icon: "progress", hint: "What's working" },
 ];
@@ -178,7 +179,8 @@ export default function Shell({ onLock }: { onLock: () => void }) {
           : route.space === "focus" ? <Focus actions={actions} />
             : route.space === "pipeline" ? <Pipeline />
               : route.space === "discover" ? <Discover />
-              : route.space === "phd" ? <Phd />
+              : route.space === "phd" && PHD_SECTION_ENABLED ? <Phd />
+              : route.space === "phd" ? <Discover />
               : route.space === "funding" ? <Funding />
                 : route.space === "progress" ? <Progress />
                   : <Settings theme={theme} setTheme={setTheme} onLock={() => void lock()} />}

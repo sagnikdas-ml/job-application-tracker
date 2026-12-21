@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzePhd, DAAD_PHD_FEED, findDeadline, isPhdPosition, phdSettings, scorePhd, SUGGESTED_PHD_FEEDS } from "../lib/phd.ts";
+import { analyzePhd, DAAD_PHD_FEED, PHD_SECTION_ENABLED, findDeadline, isPhdPosition, phdSettings, scorePhd, SUGGESTED_PHD_FEEDS } from "../lib/phd.ts";
 import { fetchBoard, parseBoard, parseDaadImport, parseFeed } from "../lib/job-sources.ts";
 import { runScan } from "../lib/scan-run.ts";
 
@@ -44,27 +44,21 @@ test("RSS and Atom feeds", () => {
   assert.deepEqual([entry.url, entry.country], ["https://uni.example.de/jobs/9", "Germany"]);
 });
 
-test("one scan fills both lists: PhD roles never show up as jobs", async () => {
+test("while the PhD section is switched off, PhD sources aren't scanned and no PhD leads are saved", async () => {
+  assert.equal(PHD_SECTION_ENABLED, false);
   const saved = [];
-  const feedBody = `<rss><channel><item><title>PhD Position in Multilingual NLP</title><link>https://uni.example.de/1</link><description>Fully funded, LLM research.</description><guid>1</guid></item></channel></rss>`;
-  const ghBody = JSON.stringify({ jobs: [
-    { id: 1, title: "Senior Machine Learning Engineer", location: { name: "Berlin" }, absolute_url: "https://gh/1", content: "Python PyTorch LLM RAG MLOps machine learning" },
-    { id: 2, title: "Industrial PhD Student – Large Language Models", location: { name: "Berlin" }, absolute_url: "https://gh/2", content: "Funded PhD on LLM alignment" },
-  ] });
-  const fetcher = async (url) => url.includes("uni.example.de") ? feedBody : url.includes("greenhouse") ? ghBody : JSON.stringify({ data: [] });
+  const fetched = [];
+  const ghBody = JSON.stringify({ jobs: [{ id: 1, title: "Junior Machine Learning Engineer", location: { name: "Berlin" }, absolute_url: "https://gh/1", content: "Python PyTorch LLM RAG MLOps machine learning" }] });
+  const fetcher = async (url) => { fetched.push(url); return url.includes("greenhouse") ? ghBody : JSON.stringify({ data: [] }); };
   const post = async (body) => { if (body.action === "saveBoardScan") saved.push(...body.leads); return { newLeads: body.leads?.length || 0 }; };
   const boards = [{ id: "greenhouse:acme", company: "Acme", provider: "greenhouse", slug: "acme", enabled: true, lastScannedAt: "" }];
   const phdFeeds = [{ id: "feed:x", company: "Uni", provider: "feed", slug: "https://uni.example.de/rss", enabled: true, lastScannedAt: "" }];
   await runScan({ boards, phdFeeds, settings: { minScore: 0 }, phd: {} }, fetcher, post);
-  const ids = saved.map((lead) => lead.id).sort();
-  assert.deepEqual(ids, ["greenhouse:acme:1", "phd:feed:https://uni.example.de/rss:1", "phd:greenhouse:acme:2"]);
-
-  // The PhD page's Scan button checks only the PhD sources, not the company boards.
-  saved.length = 0;
-  const fetched = [];
-  await runScan({ boards, phdFeeds, settings: { minScore: 0 }, phd: {} }, async (url) => { fetched.push(url); return fetcher(url); }, post, undefined, "phd");
-  assert.deepEqual(fetched, ["https://uni.example.de/rss"]);
-  assert.deepEqual(saved.map((lead) => lead.id), ["phd:feed:https://uni.example.de/rss:1"]);
+  assert.ok(!fetched.some((url) => url.includes("uni.example.de")));
+  assert.deepEqual(saved.map((lead) => lead.id), ["greenhouse:acme:1"]);
+  fetched.length = 0;
+  await runScan({ boards, phdFeeds, settings: { minScore: 0 }, phd: {} }, fetcher, post, undefined, "phd");
+  assert.deepEqual(fetched, []);
 });
 
 test("DAAD PhDGermany feed: every item counts, institution and deadline are read, unfunded ones are dropped", () => {
