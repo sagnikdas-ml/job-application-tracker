@@ -15,6 +15,8 @@ export type ActionItem = {
 
 const DAY = 86_400_000;
 export const STALE_AFTER_DAYS = 30;
+/** Three weeks without any reply: one last follow-up, then mark it Ghosted. */
+export const GHOST_CHECK_DAYS = 21;
 function startOfDay(ms: number) { const date = new Date(ms); date.setHours(0, 0, 0, 0); return date.getTime(); }
 function dayDiff(from: number, to: string) { return Math.round((startOfDay(new Date(to).getTime()) - startOfDay(from)) / DAY); }
 function valid(value: string) { return Boolean(value) && !Number.isNaN(new Date(value).getTime()); }
@@ -70,6 +72,12 @@ export function computeActions(applications: Application[], now = Date.now()): A
     const stale = application.status === "Applied" && quiet > STALE_AFTER_DAYS;
     if (quiet >= cadence && !upcomingInterview && !stale) {
       const first = !application.followUps.length;
+      const sinceApplied = valid(application.appliedAt) ? -dayDiff(now, application.appliedAt) : 0;
+      if (application.status === "Applied" && sinceApplied >= GHOST_CHECK_DAYS) {
+        items.push({ key: `fu-${application.id}`, kind: "follow-up", application, dueAt: new Date(new Date(application.appliedAt).getTime() + GHOST_CHECK_DAYS * DAY).toISOString(), dueInDays: GHOST_CHECK_DAYS - sinceApplied, urgency: 2,
+          title: first ? "3 weeks, no reply: follow up once" : "3 weeks, no reply: mark it Ghosted?", detail: `${who} · ${sinceApplied} days since you applied${first ? " · if it stays silent, mark it Ghosted" : " · you already followed up"}` });
+        continue;
+      }
       items.push({ key: `fu-${application.id}`, kind: application.status === "Offer" ? "offer" : "follow-up", application, dueAt: new Date(new Date(lastTouch).getTime() + cadence * DAY).toISOString(), dueInDays: cadence - quiet,
         urgency: quiet >= 30 ? 1 : quiet >= cadence * 2 ? 2 : 1,
         title: application.status === "Offer" ? "Respond to the offer" : first ? (application.status === "Applied" ? "Send a first follow-up" : "Check in after your last conversation") : "Send another nudge",
