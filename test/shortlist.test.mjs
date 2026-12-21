@@ -32,10 +32,10 @@ test("suggested picks never hide a lead; your own pick wins", () => {
   const picked = tierOf(lead({ fitScore: 65 }), { "x:y:1": "A" });
   assert.deepEqual([picked.tier, picked.suggested, picked.manual], ["A", "B", true]);
   const leads = [lead({ id: "1" }), lead({ id: "2", title: "Senior ML Engineer", languageSignal: "Dutch required" }), lead({ id: "3", fitScore: 62 })];
-  const ids = (filters, tiers) => filterLeads(leads, { ...EMPTY_FILTERS, ...filters }, Date.parse("2026-12-21T00:00:00Z"), tiers).map((entry) => entry.id);
-  assert.deepEqual(ids({}), ["1", "2", "3"], "no filter by default: everything shows");
-  assert.deepEqual(ids({ tier: "A" }), ["1"]);
-  assert.deepEqual(ids({ tier: "A" }, { 3: "A" }), ["1", "3"]);
+  const ids = filterLeads(leads, EMPTY_FILTERS, Date.parse("2026-12-21T00:00:00Z")).map((entry) => entry.id);
+  assert.deepEqual(ids, ["1", "2", "3"], "suggestions never filter: everything shows");
+  assert.equal("tier" in EMPTY_FILTERS || "gate" in EMPTY_FILTERS, false);
+  assert.deepEqual(hintsFor(lead({ snippet: "Python — Missing: Kubernetes, AWS · Short posting — the score is rough" })).map((hint) => hint.text), ["Missing: Kubernetes, AWS", "Short posting: rough score"]);
 });
 
 test("freshness and one role per company", () => {
@@ -61,4 +61,24 @@ test("qualified batches, weekly funnel and the 3-week follow-up", () => {
   const now = Date.parse("2026-12-23T10:00:00Z");
   const [item] = computeActions([app({ appliedAt: "2026-12-01T09:00:00Z" })], now);
   assert.equal(item.title, "3 weeks, no reply: follow up once");
+});
+
+test("fit score weighs CV strengths, must-have gaps, years against 6, language and visa", async () => {
+  const { analyzeJob, detectYears } = await import("../lib/fit.ts");
+  const de = "You will build batch data pipelines with Spark, Airflow and BigQuery on GCP. 5+ years of experience in data engineering. SQL, Python, data modelling. Must have: dbt, Snowflake. Kafka is a plus. English is our working language. ";
+  const senior = analyzeJob({ title: "Senior Data Engineer", text: de.repeat(2), country: "Germany" });
+  assert.ok(senior.score >= 80, `senior data engineer ${senior.score}`);
+  assert.deepEqual(senior.flags.find((flag) => flag.text.startsWith("Missing")).text, "Missing: dbt, Snowflake", "Kafka is only a nice-to-have");
+  const stretch = analyzeJob({ title: "Senior Machine Learning Engineer", text: "8+ years of experience building ML systems at scale in production. Kubernetes, AWS, MLflow, TensorFlow required. Python. ".repeat(3), country: "Netherlands" });
+  assert.ok(stretch.score < senior.score - 20, `stretch ${stretch.score}`);
+  const thin = analyzeJob({ title: "Data Scientist", text: "Python, SQL", country: "Germany" });
+  assert.ok(thin.parts.skills <= 18 && thin.flags.some((flag) => /Short posting/.test(flag.text)));
+  const fluent = analyzeJob({ title: "Data Engineer", text: `${de.repeat(2)} Sehr gute Deutschkenntnisse (C1) erforderlich.`, country: "Germany" });
+  assert.ok(fluent.score <= senior.score - 20, `fluent German ${fluent.score}`);
+  const sum = senior.parts.skills + senior.parts.role + senior.parts.experience + senior.parts.access;
+  assert.equal(senior.score, Math.min(100, sum));
+  assert.equal(detectYears("at least five years of experience"), 5);
+  assert.equal(detectYears("Berufserfahrung von 3 Jahren"), 3);
+  assert.equal(detectYears("3-5 years of relevant experience"), 3);
+  assert.equal(detectYears("We were founded 20 years ago"), null);
 });

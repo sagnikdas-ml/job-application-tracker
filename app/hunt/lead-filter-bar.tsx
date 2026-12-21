@@ -7,14 +7,13 @@ import type { JobLead } from "../../lib/types";
 import { Flag, Icon, type IconName } from "./ui";
 
 type Option = { value: string; label: string; icon?: ReactNode };
-type Facet = { key: "group" | "company" | "country" | "role" | "seniority" | "workMode" | "posted" | "topic" | "tier"; icon: IconName; name: string; options: Option[]; searchable?: boolean };
+type Facet = { key: "group" | "company" | "country" | "role" | "seniority" | "workMode" | "posted" | "topic"; icon: IconName; name: string; options: Option[]; searchable?: boolean };
 
-const TIERS: Option[] = [{ value: "A", label: "★ Top picks" }, { value: "B", label: "Good matches" }, { value: "C", label: "Long shots" }];
 const WORK_MODES: Option[] = [{ value: "remote", label: "Remote" }, { value: "hybrid", label: "Hybrid" }, { value: "onsite", label: "On-site" }];
 const POSTED: Option[] = [{ value: "1", label: "24 hours" }, { value: "2", label: "48 hours (apply now)" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }];
 
 /** One filter as a pill: icon + current value. Clicking opens a menu of options, each with how many leads it would show. */
-function FacetPill({ facet, filters, all, onChange, tiers }: { facet: Facet; filters: LeadFilters; all: JobLead[]; onChange: (patch: Partial<LeadFilters>) => void; tiers: Record<string, string> }) {
+function FacetPill({ facet, filters, all, onChange }: { facet: Facet; filters: LeadFilters; all: JobLead[]; onChange: (patch: Partial<LeadFilters>) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -34,9 +33,9 @@ function FacetPill({ facet, filters, all, onChange, tiers }: { facet: Facet; fil
   // Faceted counts: what each option would show with every other filter kept.
   const counts = useMemo(() => {
     if (!open) return new Map<string, number>();
-    const base = filterLeads(all, { ...filters, [facet.key]: "" }, undefined, tiers);
-    return new Map(facet.options.map((option) => [option.value, filterLeads(base, { ...EMPTY_FILTERS, [facet.key]: option.value }, undefined, tiers).length]));
-  }, [open, all, filters, facet, tiers]);
+    const base = filterLeads(all, { ...filters, [facet.key]: "" });
+    return new Map(facet.options.map((option) => [option.value, filterLeads(base, { ...EMPTY_FILTERS, [facet.key]: option.value }).length]));
+  }, [open, all, filters, facet]);
 
   const shown = facet.options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
   const pick = (next: string) => { onChange({ [facet.key]: next, ...(facet.key === "group" ? { company: "" } : {}) }); setOpen(false); setQuery(""); };
@@ -68,7 +67,7 @@ function IconToggle({ on, icon, label, onClick, strike = true }: { on: boolean; 
   return <button type="button" className={`icon-toggle ${on ? "on" : ""}`} aria-pressed={on} title={label} aria-label={label} onClick={onClick}><Icon name={icon} size={15} />{strike && <s aria-hidden="true" />}</button>;
 }
 
-export function LeadFilterBar({ all, shown, filters, onChange, kind = "jobs", tiers = {} }: { all: JobLead[]; shown: number; filters: LeadFilters; onChange: (patch: Partial<LeadFilters>) => void; kind?: "jobs" | "phd"; tiers?: Record<string, string> }) {
+export function LeadFilterBar({ all, shown, filters, onChange, kind = "jobs" }: { all: JobLead[]; shown: number; filters: LeadFilters; onChange: (patch: Partial<LeadFilters>) => void; kind?: "jobs" | "phd" }) {
   const facets = useMemo<Facet[]>(() => {
     const distinct = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const shared: Facet[] = [
@@ -81,7 +80,6 @@ export function LeadFilterBar({ all, shown, filters, onChange, kind = "jobs", ti
       { key: "posted", icon: "clock", name: "Posted", options: POSTED },
     ];
     return [...shared,
-      { key: "tier", icon: "star", name: "Suggested", options: TIERS },
       { key: "role", icon: "zap", name: "Role", options: ROLE_TYPES.map((role) => ({ value: role.id, label: role.label })) },
       { key: "seniority", icon: "layers", name: "Level", options: SENIORITY.map((level) => ({ value: level.id, label: level.label })) },
       { key: "workMode", icon: "home", name: "Mode", options: WORK_MODES },
@@ -91,7 +89,7 @@ export function LeadFilterBar({ all, shown, filters, onChange, kind = "jobs", ti
   const active = Boolean(facets.some((facet) => filters[facet.key]) || filters.hideLanguage || filters.hideNoVisa || filters.fundedOnly || filters.query || filters.minFit);
 
   return <div className="filter-bar">
-    {facets.map((facet) => <FacetPill key={facet.key} facet={facet} filters={filters} all={all} onChange={onChange} tiers={tiers} />)}
+    {facets.map((facet) => <FacetPill key={facet.key} facet={facet} filters={filters} all={all} onChange={onChange} />)}
     <span className="filter-divider" aria-hidden="true" />
     <IconToggle on={filters.hideLanguage} icon="language" label={filters.hideLanguage ? "Showing only roles without a German/Dutch requirement" : "Hide roles that require German or Dutch"} onClick={() => onChange({ hideLanguage: !filters.hideLanguage })} />
     {kind === "phd"

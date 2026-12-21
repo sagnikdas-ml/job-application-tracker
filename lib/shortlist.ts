@@ -43,6 +43,10 @@ export function hintsFor(lead: Pick<JobLead, "title" | "country" | "snippet" | "
     else hints.push({ tone: "bad", text: "Fluent German (you: B1)" });
   }
 
+  const missing = flags.match(/Missing: ([^·]+)/);
+  if (missing) hints.push({ tone: "warn", text: `Missing: ${missing[1].trim()}` });
+  if (/Short posting/.test(flags)) hints.push({ tone: "warn", text: "Short posting: rough score" });
+
   if (lead.visaSignal === "No sponsorship" && abroad(lead.country)) hints.push({ tone: "bad", text: "No visa sponsorship" });
   else if (lead.visaSignal === "Sponsorship offered") hints.push({ tone: "good", text: "Visa support" });
   return hints;
