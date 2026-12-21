@@ -17,13 +17,11 @@ export type LeadFilters = {
   hideLanguage: boolean;
   hideNoVisa: boolean;
   fundedOnly: boolean;
-  /** Shortlist gates: "pass" = only roles that clear experience, seniority, language and visa; "skip" = the rest. */
-  gate: "" | "pass" | "skip";
   tier: "" | "A" | "B" | "C";
   sort: "fit" | "newest";
 };
 
-export const EMPTY_FILTERS: LeadFilters = { query: "", group: "", company: "", country: "", role: "", seniority: "", workMode: "", posted: "", topic: "", minFit: 0, hideLanguage: false, hideNoVisa: false, fundedOnly: false, gate: "", tier: "", sort: "fit" };
+export const EMPTY_FILTERS: LeadFilters = { query: "", group: "", company: "", country: "", role: "", seniority: "", workMode: "", posted: "", topic: "", minFit: 0, hideLanguage: false, hideNoVisa: false, fundedOnly: false, tier: "", sort: "fit" };
 
 export const ROLE_TYPES: { id: string; label: string; pattern: RegExp }[] = [
   { id: "ai", label: "AI / LLM engineering", pattern: /\b(?:ai|a\.i\.|llm|genai|generative|gen ai|agent(?:ic|s)?|nlp|rag|prompt|applied scientist|research (?:engineer|scientist))\b/i },
@@ -82,18 +80,14 @@ export function filterLeads(leads: JobLead[], filters: LeadFilters, now = Date.n
     if (filters.hideLanguage && /German required|Dutch required/.test(lead.languageSignal)) return false;
     if (filters.hideNoVisa && lead.visaSignal === "No sponsorship") return false;
     if (filters.fundedOnly && lead.visaSignal !== "Funded") return false;
-    if (filters.gate || filters.tier) {
-      const { tier, gate } = tierOf(lead, tiers);
-      if (filters.gate && gate.pass !== (filters.gate === "pass")) return false;
-      if (filters.tier && tier !== filters.tier) return false;
-    }
+    if (filters.tier && tierOf(lead, tiers).tier !== filters.tier) return false;
     return true;
   }).sort(filters.sort === "newest"
     ? (a, b) => (b.postedAt || b.firstSeenAt).localeCompare(a.postedAt || a.firstSeenAt) || b.fitScore - a.fitScore
     : (a, b) => b.fitScore - a.fitScore || b.firstSeenAt.localeCompare(a.firstSeenAt));
 }
 
-/** How many filters differ from the defaults (sort and the shortlist gate excluded), for the "Clear filters" button. */
+/** How many filters differ from the defaults (sort excluded), for the "Clear filters" button. */
 export function activeFilterCount(filters: LeadFilters) {
-  return (Object.keys(EMPTY_FILTERS) as (keyof LeadFilters)[]).filter((key) => key !== "sort" && key !== "gate" && filters[key] !== EMPTY_FILTERS[key]).length;
+  return (Object.keys(EMPTY_FILTERS) as (keyof LeadFilters)[]).filter((key) => key !== "sort" && filters[key] !== EMPTY_FILTERS[key]).length;
 }
