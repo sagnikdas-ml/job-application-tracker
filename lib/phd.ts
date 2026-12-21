@@ -24,6 +24,9 @@ export function phdSettings(stored: unknown): PhdSettings {
   };
 }
 
+/** The PhD section is switched off for now (Sagnik, Dec 2026): it is hidden and its sources aren't scanned. Its data and code stay. */
+export const PHD_SECTION_ENABLED = false;
+
 export const isPhdLeadId = (id: string) => id.startsWith("phd:");
 
 const PHD_TITLE = /\b(?:ph\.?\s?d\.?|doctoral|doctorate|doktorand(?:in|\*in|:in)?|promotions?stelle|promotion|promovend(?:us|a)?|doktorarbeit|early[- ]stage researchers?|dphil|industrial phd|graduate research (?:assistant|fellow))\b/i;

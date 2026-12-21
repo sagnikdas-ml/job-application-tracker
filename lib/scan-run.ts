@@ -1,6 +1,6 @@
 import { fetchArbeitnow, fetchBoard, type Fetcher, type Provider, type RawJob } from "./job-sources.ts";
 import { fundingSettings, lookupStartup, parseFundingFeed, fundingDetails, type FundingRound } from "./funding.ts";
-import { isPhdPosition, phdSettings, scorePhd } from "./phd.ts";
+import { isPhdPosition, PHD_SECTION_ENABLED, phdSettings, scorePhd } from "./phd.ts";
 import { radarSettings, scoreJobs } from "./radar.ts";
 
 export type ScanReport = { boardsScanned: number; feedsScanned: number; matched: number; newLeads: number; errors: { source: string; error: string }[] };
@@ -30,11 +30,12 @@ const LOOKUPS_PER_SCAN = 6;
 
 export async function runScan(radar: RadarInput, fetcher: Fetcher, post: RadarPost, onProgress?: (done: number, total: number) => void, scope: ScanScope = "all"): Promise<ScanReport> {
   const settings = radarSettings(radar.settings);
-  const phd = phdSettings(radar.phd);
+  const stored = phdSettings(radar.phd);
+  const phd = { ...stored, enabled: stored.enabled && PHD_SECTION_ENABLED };
   const funding = fundingSettings(radar.funding);
   const phdFeeds = radar.phdFeeds || [];
   const fundingFeeds = (scope === "funding" || (scope === "all" && funding.enabled) ? radar.fundingFeeds || [] : []).filter((board) => board.enabled);
-  const boards = (scope === "phd" ? phdFeeds : scope === "funding" ? [] : [...radar.boards, ...(phd.enabled ? phdFeeds : [])]).filter((board) => board.enabled).sort((a, b) => a.lastScannedAt.localeCompare(b.lastScannedAt));
+  const boards = (scope === "phd" ? (PHD_SECTION_ENABLED ? phdFeeds : []) : scope === "funding" ? [] : [...radar.boards, ...(phd.enabled ? phdFeeds : [])]).filter((board) => board.enabled).sort((a, b) => a.lastScannedAt.localeCompare(b.lastScannedAt));
   // Big employers are searched by keyword: add the PhD terms so industrial PhD roles (Bosch, BMW, SAP…) turn up too.
   const terms = [...settings.keywords.slice(0, 6), ...(phd.enabled && phd.industry ? phd.searchTerms : [])];
   /** Every posting is either a PhD position (scored against the research profile) or a job (scored as before). */
