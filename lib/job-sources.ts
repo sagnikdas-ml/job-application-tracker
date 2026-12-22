@@ -684,7 +684,12 @@ export async function importJobFromUrl(raw: string, fetcher: Fetcher = fetchText
   if (posting && (posting.position || posting.description)) return { ...posting, jobUrl: url.toString(), method: "structured data" };
   const title = decodeEntities(html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i)?.[1] || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").trim();
   const body = htmlToText(html.match(/<main[\s\S]*?<\/main>/i)?.[0] || html.match(/<body[\s\S]*<\/body>/i)?.[0] || html);
-  return { method: "page text", description: `${title}\n${body}`.slice(0, 60_000), jobUrl: url.toString() };
+  // No structured data: take the company from og:site_name, or from a "Role - Company" / "Role | Company" page title.
+  const site = decodeEntities(html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)/i)?.[1] || "").trim();
+  const parts = title.split(/\s+[|–—-]\s+/).map((part) => part.trim()).filter((part) => part && !/^(?:careers?|jobs?|karriere|stellenangebote?|join us|apply)$/i.test(part));
+  const company = site || (parts.length >= 2 ? parts[parts.length - 1].replace(/\s+(?:careers?|jobs?|karriere)$/i, "") : "");
+  const position = parts.length >= 2 ? parts[0] : "";
+  return { method: "page text", company, position, description: `${title}\n${body}`.slice(0, 60_000), jobUrl: url.toString() };
 }
 
 // ---------- suggested boards ----------
