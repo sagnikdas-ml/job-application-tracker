@@ -100,3 +100,32 @@ export function cityDisplayName(key: string) {
 }
 
 export const CITY_SUGGESTIONS = Object.keys(CITY_COORDS).map(cityDisplayName).sort((a, b) => a.localeCompare(b));
+
+// Country of each known city (keys as in CITY_COORDS). Cities not listed here are in Germany.
+const COUNTRY_CITIES: Record<string, string[]> = {
+  Netherlands: ["amsterdam", "rotterdam", "the hague", "den haag", "utrecht", "eindhoven", "groningen", "maastricht", "delft", "leiden"],
+  Belgium: ["brussels", "antwerp", "antwerpen", "ghent", "gent", "leuven", "liege", "bruges"],
+  Austria: ["vienna", "wien", "graz", "linz", "salzburg", "innsbruck", "klagenfurt"],
+  Switzerland: ["zurich", "geneva", "geneve", "basel", "bern", "lausanne", "zug", "st gallen", "winterthur"],
+  France: ["paris", "strasbourg", "lyon", "lille", "bordeaux", "toulouse", "nantes", "grenoble", "nice"],
+  Spain: ["madrid", "barcelona"], Portugal: ["lisbon"], Italy: ["rome", "milan"],
+  Czechia: ["prague", "brno", "ostrava", "pilsen", "plzen"],
+  Poland: ["warsaw", "krakow", "wroclaw", "poznan", "gdansk", "katowice", "lodz", "szczecin"],
+  Denmark: ["copenhagen", "aarhus", "odense", "aalborg", "esbjerg"], Sweden: ["stockholm"], Finland: ["helsinki"],
+  Ireland: ["dublin", "cork", "galway", "limerick", "waterford", "kilkenny", "sligo", "drogheda", "dundalk", "athlone", "bray", "wexford", "letterkenny", "killarney", "tralee", "ennis", "shannon", "navan", "naas", "carlow", "mullingar", "tullamore", "castlebar", "westport", "clonmel", "wicklow", "greystones", "swords", "maynooth", "ballina", "monaghan", "donegal", "longford", "portlaoise", "newbridge"],
+  "United Kingdom": ["london"], Hungary: ["budapest"], Romania: ["bucharest"], Bulgaria: ["sofia"], Greece: ["athens"],
+  Estonia: ["tallinn"], Latvia: ["riga"], Lithuania: ["vilnius"], Slovenia: ["ljubljana"], Croatia: ["zagreb"], Slovakia: ["bratislava"], Luxembourg: ["luxembourg"],
+};
+const CITY_COUNTRY = new Map(Object.entries(COUNTRY_CITIES).flatMap(([country, cities]) => cities.map((city) => [city, country] as const)));
+
+/** The country of a city: your own past applications first, then the built-in list. Empty when unknown. */
+export function countryForCity(city: string, history: { city: string; country: string }[] = []) {
+  const key = cityKey(city);
+  if (!key) return "";
+  const counts = new Map<string, number>();
+  for (const entry of history) if (entry.country && cityKey(entry.city) === key) counts.set(entry.country, (counts.get(entry.country) || 0) + 1);
+  const mine = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (mine) return mine;
+  if (CITY_COUNTRY.has(key)) return CITY_COUNTRY.get(key)!;
+  return CITY_COORDS[key] ? "Germany" : "";
+}
