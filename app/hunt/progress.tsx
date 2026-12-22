@@ -14,7 +14,6 @@ const countryOf = (application: Application) => application.country
 const DIMENSIONS = [
   { id: "source", label: "Source", key: (application: Application) => application.source },
   { id: "country", label: "Country", key: countryOf },
-  { id: "resume", label: "Résumé", key: (application: Application) => application.resumeVersion },
   { id: "language", label: "Language", key: (application: Application) => application.languageRequirement },
   { id: "fit", label: "Fit", key: (application: Application) => application.fitScore === null ? "" : application.fitScore >= 70 ? "Fit 70+" : application.fitScore >= 50 ? "Fit 50–69" : "Fit under 50" },
 ] as const;

@@ -25,10 +25,6 @@ const DEFAULT_DETAILS: Detail[] = [
   { label: "German", value: "" },
   { label: "English", value: "" },
   { label: "Work authorization (Germany)", value: "" },
-  { label: "German AI résumé", value: "Sagnik_Das_Resume_26a.pdf / Sagnik_Das_Lebenslauf_26b.pdf" },
-  { label: "German data résumé", value: "Sagnik_Das_Resume_26a_data.pdf / Sagnik_Das_Lebenslauf_26b_data.pdf" },
-  { label: "International AI CV", value: "Sagnik_Das_CV_26c.pdf" },
-  { label: "International data CV", value: "Sagnik_Das_CV_26c_data.pdf" },
 ];
 const validDetails = (input: unknown): input is Detail[] => Array.isArray(input) && input.every((item) => item && typeof item.label === "string" && typeof item.value === "string");
 
@@ -151,7 +147,7 @@ function Data() {
       <section className="card data-card">
         <span className="card-icon"><Icon name="file" size={18} /></span>
         <h2>Export as CSV</h2>
-        <p>{pluralize(hunt.applications.length, "application")} with stage, fit, résumé, visa and language — ready for a pivot table.</p>
+        <p>{pluralize(hunt.applications.length, "application")} with stage, fit, visa and language — ready for a pivot table.</p>
         <button type="button" className="btn" disabled={!hunt.applications.length} onClick={() => downloadCsv(hunt.applications)}>Download CSV</button>
       </section>
     </div>
