@@ -1,15 +1,15 @@
 "use client";
 
-import { type ClipboardEvent, type FormEvent, useMemo, useState } from "react";
+import { type ClipboardEvent, type FormEvent, useMemo, useRef, useState } from "react";
 import { normalizeCompanyName } from "../../lib/company-catalog";
 import { analyzeJob } from "../../lib/fit";
 import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS, VISA_OPTIONS, type Application } from "../../lib/types";
 import { openAtCompany } from "../../lib/shortlist";
 import { parseSalaryMin } from "../../lib/visa";
-import { CITY_SUGGESTIONS } from "./cities";
+import { CITY_SUGGESTIONS, countryForCity } from "./cities";
 import { FitCard, PermitCheck } from "./fit";
 import { CLOSE_OPTIONS, dateInput, formatDate, fromDateInput, STAGES } from "./model";
-import { Icon, Kbd, Sheet, StageChip } from "./ui";
+import { Icon, Kbd, Sheet, StageChip, SuggestInput } from "./ui";
 
 export const SOURCES = ["Company website", "LinkedIn", "Job radar", "Referral", "Recruiter", "Arbeitnow", "Foorilla", "EnglishJobs.de", "Indeed", "Other"];
 export type Draft = Partial<Omit<Application, "followUps" | "interviews" | "statusHistory">>;
@@ -43,6 +43,20 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
   const [showMore, setShowMore] = useState(editing || Boolean(prefill.contactName || prefill.salaryRange));
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof Fields>(key: K, value: Fields[K]) => setFields((current) => ({ ...current, [key]: value }));
+
+  // Suggestions: your own past entries first, then the built-in city and country lists.
+  const companyOptions = useMemo(() => [...new Set(applications.map((entry) => entry.company))].sort((a, b) => a.localeCompare(b)), [applications]);
+  const roleOptions = useMemo(() => [...new Set(applications.map((entry) => entry.position))].sort((a, b) => a.localeCompare(b)), [applications]);
+  const cityOptions = useMemo(() => [...applications.map((entry) => entry.city.trim()), ...CITY_SUGGESTIONS], [applications]);
+  const countryOptions = useMemo(() => [...COUNTRY_OPTIONS, ...applications.map((entry) => entry.country.trim())], [applications]);
+  // The country the city filled in; typing a country yourself clears it, so a later city change never overwrites your choice.
+  const autoCountry = useRef("");
+  function setCity(city: string) {
+    const country = countryForCity(city, applications);
+    const takeCountry = Boolean(country) && (!fields.country.trim() || fields.country === autoCountry.current);
+    if (takeCountry) autoCountry.current = country;
+    setFields((current) => ({ ...current, city, ...(takeCountry ? { country } : {}) }));
+  }
 
   const analysis = useMemo(() => fields.notes.trim().length >= 160 ? analyzeJob({ title: fields.position, text: fields.notes, country: fields.country || (fields.city ? "" : "Germany") }) : null, [fields.notes, fields.position, fields.country, fields.city]);
   const duplicate = useMemo(() => {
@@ -148,10 +162,10 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
       {analysis && <FitCard analysis={analysis} onUse={useAnalysis} />}
 
       <div className="grid-2">
-        <label className="field"><span>Company</span><input value={fields.company} onChange={(event) => set("company", event.target.value)} list="hunt-companies" placeholder="e.g. Adyen" required /></label>
-        <label className="field"><span>Role</span><input value={fields.position} onChange={(event) => set("position", event.target.value)} list="hunt-roles" placeholder="e.g. Senior Data Engineer" required /></label>
-        <label className="field"><span>City</span><input value={fields.city} onChange={(event) => set("city", event.target.value)} list="hunt-cities" placeholder="e.g. Berlin" /></label>
-        <label className="field"><span>Country</span><input value={fields.country} onChange={(event) => set("country", event.target.value)} list="hunt-countries" placeholder="e.g. Germany" /></label>
+        <label className="field"><span>Company</span><SuggestInput value={fields.company} onChange={(value) => set("company", value)} options={companyOptions} placeholder="e.g. Adyen" required /></label>
+        <label className="field"><span>Role</span><SuggestInput value={fields.position} onChange={(value) => set("position", value)} options={roleOptions} placeholder="e.g. Senior Data Engineer" required /></label>
+        <label className="field"><span>City</span><SuggestInput value={fields.city} onChange={setCity} options={cityOptions} placeholder="e.g. Berlin" /></label>
+        <label className="field"><span>Country</span><SuggestInput value={fields.country} onChange={(value) => { autoCountry.current = ""; set("country", value); }} options={countryOptions} placeholder="e.g. Germany" /></label>
       </div>
       <div className="field"><span>Work mode</span>{chips("workMode", ["On-site", "Hybrid", "Remote"], true)}</div>
       <div className="field"><span>Found via</span>{chips("source", SOURCES)}</div>
@@ -179,14 +193,10 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
         <div className="field wide"><PermitCheck country={fields.country} city={fields.city} salaryMin={salaryMin} /></div>
       </div>}
 
-      <label className="field"><span>Job description &amp; notes {analysis ? <em>· scored</em> : <em>· paste the JD to get a fit score</em>}</span><textarea rows={fields.notes ? 8 : 4} value={fields.notes} onChange={(event) => set("notes", event.target.value)} placeholder="The full job description powers the fit score, gap analysis and résumé suggestion." /></label>
+      <label className="field"><span>Job description &amp; notes {analysis ? <em>· scored</em> : <em>· paste the JD to get a fit score</em>}</span><textarea rows={fields.notes ? 8 : 4} value={fields.notes} onChange={(event) => set("notes", event.target.value)} placeholder="The full job description powers the fit score, and gap analysis." /></label>
       <label className="star-toggle"><input type="checkbox" checked={fields.priority === 1} onChange={(event) => set("priority", event.target.checked ? 1 : 2)} /><Icon name="star" size={16} />Dream role — pin it to the top</label>
       {editing && <p className="muted small">Current stage: <StageChip status={application!.status} size="sm" /></p>}
 
-      <datalist id="hunt-companies">{[...new Set(applications.map((entry) => entry.company))].sort().map((name) => <option key={name} value={name} />)}</datalist>
-      <datalist id="hunt-roles">{[...new Set(applications.map((entry) => entry.position))].sort().map((name) => <option key={name} value={name} />)}</datalist>
-      <datalist id="hunt-cities">{CITY_SUGGESTIONS.map((name) => <option key={name} value={name} />)}</datalist>
-      <datalist id="hunt-countries">{COUNTRY_OPTIONS.map((name) => <option key={name} value={name} />)}</datalist>
     </form>
   </Sheet>;
 }
