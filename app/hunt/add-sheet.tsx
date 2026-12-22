@@ -96,17 +96,32 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
     setReading(true);
     setNote("");
     try {
-      const { extractJobDescription } = await import("../../lib/jd-extract");
+      const [{ extractJobDescription }, { analyzeJob }] = await Promise.all([import("../../lib/jd-extract"), import("../../lib/fit")]);
+      const options = { cities: cityOptions };
+      let found: Partial<Record<keyof Fields, string | undefined>>;
+      let description = value;
       if (looksLikeUrl(value)) {
         const [{ importJobFromUrl }, { relayFetch }] = await Promise.all([import("../../lib/job-sources"), import("./relay")]);
         const job = await importJobFromUrl(value, relayFetch);
-        const extracted = job.description ? extractJobDescription(job.description) : {};
-        fill({ ...extracted, company: job.company || extracted.company, position: job.position || extracted.position, city: job.city || extracted.city, country: job.country, workMode: job.workMode || extracted.workMode, salaryRange: job.salaryRange || extracted.salaryRange, deadlineAt: job.deadlineAt, jobUrl: value, notes: job.description });
-        setNote(`Read via ${job.method}. Check the fields below.`);
+        description = job.description || "";
+        const extracted = description ? extractJobDescription(description, options) : {};
+        found = { ...extracted, company: job.company || extracted.company, position: job.position || extracted.position, city: job.city || extracted.city, country: job.country || extracted.country, workMode: job.workMode || extracted.workMode, salaryRange: job.salaryRange || extracted.salaryRange, deadlineAt: job.deadlineAt || extracted.deadlineAt, jobUrl: value, notes: description };
+        setNote(`Read via ${job.method}.`);
       } else {
-        fill({ ...extractJobDescription(value), notes: value });
-        setNote("Filled what I could find in the description. Check the fields below.");
+        found = { ...extractJobDescription(value, options), notes: value };
+        setNote("");
       }
+      // Country from the city when the ad doesn't name it; language, visa and work mode from the fit analysis.
+      if (found.city && !found.country) found.country = countryForCity(found.city, applications) || undefined;
+      if (description.trim().length >= 160) {
+        const analysis = analyzeJob({ title: found.position || fields.position, text: description, country: found.country || fields.country });
+        found = { languageRequirement: analysis.language === "Unknown" ? undefined : analysis.language, visaSponsorship: analysis.visa === "Unknown" ? undefined : analysis.visa, ...found, workMode: found.workMode || analysis.workMode || undefined };
+      }
+      const filled = fill(found);
+      const labels: Partial<Record<keyof Fields, string>> = { company: "company", position: "role", city: "city", country: "country", workMode: "work mode", salaryRange: "salary", deadlineAt: "deadline", languageRequirement: "language", visaSponsorship: "visa", contactEmail: "contact email" };
+      const named = (Object.keys(labels) as (keyof Fields)[]).filter((key) => filled.includes(key)).map((key) => labels[key]);
+      const missing = (["company", "position", "city"] as const).filter((key) => !found[key] && !fields[key].trim()).map((key) => labels[key]);
+      setNote((current) => `${current ? `${current} ` : ""}${named.length ? `Filled ${named.join(", ")}.` : "Nothing new to fill."}${missing.length ? ` Not in the ad: ${missing.join(", ")}. Please add.` : " Check the fields below."}`);
       setMagic("");
     } catch (error) {
       setNote(`${error instanceof Error ? error.message : "Couldn't read that"}. Paste the job description text instead.`);
