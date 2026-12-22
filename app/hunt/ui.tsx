@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type CSSProperties, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type CSSProperties, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flagOf, hueOf, initialsOf, stageLabel, toneOf } from "./model";
 
 /* ---------- icons: 24px line icons, drawn here so there is no icon dependency ---------- */
@@ -197,4 +197,40 @@ export function Confetti({ onDone }: { onDone: () => void }) {
 
 export async function copyText(value: string) {
   try { await navigator.clipboard.writeText(value); return true; } catch { return false; }
+}
+
+/* ---------- text input with a suggestion list (works the same in every browser, unlike <datalist>) ---------- */
+
+const fold = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+
+export function SuggestInput({ value, onChange, onPick, options, placeholder, required, ariaLabel, max = 8 }: {
+  value: string; onChange: (value: string) => void; onPick?: (value: string) => void; options: string[]; placeholder?: string; required?: boolean; ariaLabel?: string; max?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const query = fold(value.trim());
+  const matches = useMemo(() => {
+    const unique = [...new Set(options.filter(Boolean))];
+    if (!query) return unique.slice(0, max);
+    const starts = unique.filter((option) => fold(option).startsWith(query));
+    const contains = unique.filter((option) => !fold(option).startsWith(query) && fold(option).includes(query));
+    return [...starts, ...contains].filter((option) => fold(option) !== query).slice(0, max);
+  }, [options, query, max]);
+  const pick = (option: string) => { onChange(option); onPick?.(option); setOpen(false); };
+  const shown = open && matches.length > 0;
+  return <span className="suggest">
+    <input value={value} placeholder={placeholder} required={required} aria-label={ariaLabel} autoComplete="off" role="combobox" aria-expanded={shown} aria-controls={listId} aria-autocomplete="list"
+      onChange={(event) => { onChange(event.target.value); setOpen(true); setActive(0); }}
+      onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)}
+      onKeyDown={(event) => {
+        if (!shown) { if (event.key === "ArrowDown") setOpen(true); return; }
+        if (event.key === "ArrowDown") { event.preventDefault(); setActive((active + 1) % matches.length); }
+        else if (event.key === "ArrowUp") { event.preventDefault(); setActive((active - 1 + matches.length) % matches.length); }
+        else if (event.key === "Enter" || event.key === "Tab") { if (event.key === "Enter") event.preventDefault(); pick(matches[Math.min(active, matches.length - 1)]); }
+        else if (event.key === "Escape") { event.stopPropagation(); setOpen(false); }
+      }} />
+    {shown && <ul className="suggest-menu" role="listbox" id={listId}>{matches.map((option, index) => <li key={option} role="option" aria-selected={index === active} className={index === active ? "on" : ""}
+      onMouseDown={(event) => { event.preventDefault(); pick(option); }} onMouseEnter={() => setActive(index)}>{option}</li>)}</ul>}
+  </span>;
 }
