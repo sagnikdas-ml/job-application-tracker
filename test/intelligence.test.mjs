@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeJob, detectGerman, detectVisa, recommendResume } from "../lib/fit.ts";
+import { analyzeJob, detectGerman, detectVisa } from "../lib/fit.ts";
 import { checkSalary, parseSalaryMin, thresholdsOn } from "../lib/visa.ts";
 import { detectBoard, htmlToText, normalizeCountry, parseArbeitnow, parseBoard, parseBundesagentur, parseJobPostingHtml } from "../lib/job-sources.ts";
 import { radarSettings, scoreJobs } from "../lib/radar.ts";
@@ -21,7 +21,6 @@ test("analyzeJob scores a strong AI match and lists gaps", () => {
   assert.equal(result.visa, "Sponsorship offered");
   assert.equal(result.workMode, "Hybrid");
   assert.equal(result.yearsRequired, 3);
-  assert.equal(result.recommendedResume, "26a");
 });
 
 test("German-language and fluent-German postings are flagged", () => {
@@ -29,19 +28,16 @@ test("German-language and fluent-German postings are flagged", () => {
   const result = analyzeJob({ title: "Data Engineer", text: german, country: "Germany" });
   assert.equal(result.language, "German required");
   assert.equal(result.track, "Data");
-  assert.equal(result.recommendedResume, "26b data");
   assert.equal(detectGerman("Fluent German (C1) is required.").level, "C1");
   assert.equal(detectGerman("German at B1 level or higher is nice to have").language, "German a plus");
 });
 
-test("visa detection and resume recommendation", () => {
+test("visa detection", () => {
   assert.equal(detectVisa("Unfortunately we are unable to offer visa sponsorship."), "No sponsorship");
   assert.equal(detectVisa("Candidates must have the right to work in the Netherlands."), "No sponsorship");
   assert.equal(detectVisa("We support with the highly skilled migrant (kennismigrant) visa."), "Sponsorship offered");
   const ireland = analyzeJob({ title: "ML Engineer", text: "Python ML. We cannot sponsor visas.", country: "Ireland" });
   assert.ok(ireland.flags.some((flag) => flag.tone === "bad"));
-  assert.equal(recommendResume("Ireland", "AI", "English"), "26c");
-  assert.equal(recommendResume("Netherlands", "Data", "English"), "26c data");
 });
 
 test("salary parsing and permit thresholds by date", () => {

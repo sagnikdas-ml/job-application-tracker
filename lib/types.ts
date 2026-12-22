@@ -99,7 +99,6 @@ export const TERMINAL_STATUSES = new Set(["Selected", ...SILENT_STATUSES, ...REJ
 
 export const VISA_OPTIONS = ["Unknown", "Sponsorship offered", "No sponsorship", "Not needed"];
 export const LANGUAGE_OPTIONS = ["Unknown", "English only", "German a plus", "German required", "Dutch required"];
-export const RESUME_VERSIONS = ["26a", "26a data", "26b", "26b data", "26c", "26c data"];
 export const COUNTRY_OPTIONS = ["Germany", "Netherlands", "Ireland", "Austria", "Switzerland", "Belgium", "Luxembourg", "France", "Spain", "Portugal", "Denmark", "Sweden", "Finland", "Poland", "Czechia", "United Kingdom", "Remote (EU)", "Other"];
 
 export function isTerminal(status: string) { return TERMINAL_STATUSES.has(status); }
