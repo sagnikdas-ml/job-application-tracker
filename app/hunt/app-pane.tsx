@@ -169,7 +169,7 @@ function JobTab({ application }: { application: Application }) {
   const analysis = useMemo(() => application.notes.length >= 160 ? analyzeJob({ title: application.position, text: application.notes, country: application.country }) : null, [application]);
   const dirty = notes !== application.notes;
   return <div className="job-tab">
-    {analysis ? <FitCard analysis={analysis} /> : <p className="muted">Paste the job description below to get a fit score, gaps and a résumé suggestion.</p>}
+    {analysis ? <FitCard analysis={analysis} /> : <p className="muted">Paste the job description below to get a fit score and skill gaps.</p>}
     <PermitCheck country={application.country} city={application.city} salaryMin={application.salaryMin} />
     <label className="field"><span>Job description &amp; notes</span><textarea rows={14} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Paste the job description or write notes…" /></label>
     {dirty && <div className="row-actions"><button type="button" className="btn ghost" onClick={() => setNotes(application.notes)}>Discard</button><button type="button" className="btn primary" onClick={() => {
@@ -182,7 +182,7 @@ function JobTab({ application }: { application: Application }) {
 function Details({ application }: { application: Application }) {
   const { openEdit } = useWorkspace();
   const rows: [string, ReactNode][] = [
-    ["Applied", formatDate(application.appliedAt)], ["Found via", application.source || "—"], ["Résumé sent", application.resumeVersion || "—"],
+    ["Applied", formatDate(application.appliedAt)], ["Found via", application.source || "—"],
     ["Work mode", application.workMode || "—"], ["Salary", application.salaryRange || "—"], ["Apply by", application.deadlineAt ? formatDate(application.deadlineAt) : "—"],
     ["Visa", application.visaSponsorship], ["Language", application.languageRequirement],
     ["Contact", application.contactName || "—"], ["Email", application.contactEmail ? <a className="link" href={`mailto:${application.contactEmail}`}>{application.contactEmail}</a> : "—"],

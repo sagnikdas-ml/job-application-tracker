@@ -3,7 +3,7 @@
 import { type ClipboardEvent, type FormEvent, useMemo, useState } from "react";
 import { normalizeCompanyName } from "../../lib/company-catalog";
 import { analyzeJob } from "../../lib/fit";
-import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS, RESUME_VERSIONS, VISA_OPTIONS, type Application } from "../../lib/types";
+import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS, VISA_OPTIONS, type Application } from "../../lib/types";
 import { openAtCompany } from "../../lib/shortlist";
 import { parseSalaryMin } from "../../lib/visa";
 import { CITY_SUGGESTIONS } from "./cities";
@@ -106,7 +106,7 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
 
   function useAnalysis() {
     if (!analysis) return;
-    const filled = fill({ resumeVersion: analysis.recommendedResume, languageRequirement: analysis.language === "Unknown" ? "" : analysis.language, visaSponsorship: analysis.visa === "Unknown" ? "" : analysis.visa, workMode: analysis.workMode });
+    const filled = fill({ languageRequirement: analysis.language === "Unknown" ? "" : analysis.language, visaSponsorship: analysis.visa === "Unknown" ? "" : analysis.visa, workMode: analysis.workMode });
     setNote(filled.length ? "Applied the analysis to empty fields." : "Those fields are already set.");
   }
 
@@ -126,7 +126,7 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
     if (ok) onClose();
   }
 
-  const chips = (key: "source" | "resumeVersion" | "workMode", options: string[], allowEmpty = false) => <div className="chips" role="radiogroup">
+  const chips = (key: "source" | "workMode", options: string[], allowEmpty = false) => <div className="chips" role="radiogroup">
     {options.map((option) => <button type="button" key={option} role="radio" aria-checked={fields[key] === option} className={fields[key] === option ? "on" : ""} onClick={() => set(key, allowEmpty && fields[key] === option ? "" : option)}>{option}</button>)}
   </div>;
 
@@ -155,7 +155,6 @@ export default function AddSheet({ application, prefill = {}, applications, onCl
       </div>
       <div className="field"><span>Work mode</span>{chips("workMode", ["On-site", "Hybrid", "Remote"], true)}</div>
       <div className="field"><span>Found via</span>{chips("source", SOURCES)}</div>
-      <div className="field"><span>Résumé sent{analysis && <em> · suggested {analysis.recommendedResume}</em>}</span>{chips("resumeVersion", RESUME_VERSIONS, true)}</div>
 
       <div className="grid-2">
         <label className="field"><span>Stage</span><select value={fields.status} onChange={(event) => set("status", event.target.value)}>

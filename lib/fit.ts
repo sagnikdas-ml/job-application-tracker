@@ -66,7 +66,6 @@ export type JobAnalysis = {
   visa: "Sponsorship offered" | "No sponsorship" | "Unknown";
   workMode: "Remote" | "Hybrid" | "On-site" | "";
   track: "AI" | "Data";
-  recommendedResume: string;
   flags: { tone: "good" | "warn" | "bad"; text: string }[];
 };
 
@@ -133,13 +132,6 @@ function detectWorkMode(text: string): JobAnalysis["workMode"] {
   if (/\b(?:fully remote|100% remote|remote[- ]first|remote-friendly|work from anywhere|remote \(|\(remote\)|homeoffice|home office)\b/i.test(head)) return "Remote";
   if (/\b(?:on[- ]?site|in[- ]office|vor ort|präsenz)\b/i.test(head)) return "On-site";
   return "";
-}
-
-/** Which résumé to send: Germany → 26a (English) / 26b (German Lebenslauf); elsewhere → 26c. Data-heavy roles use the data variant. */
-export function recommendResume(country: string, track: "AI" | "Data", descriptionLanguage: "German" | "English") {
-  const germany = !country || /germany|deutschland|^de$/i.test(country);
-  const base = germany ? (descriptionLanguage === "German" ? "26b" : "26a") : "26c";
-  return track === "Data" ? `${base} data` : base;
 }
 
 /** Sagnik's CV: about six years of production data and software work (2018–2024), applied AI since 2026, German B1. */
@@ -220,7 +212,7 @@ export function analyzeJob(input: { title?: string; text: string; country?: stri
   return {
     score, parts, matched, gaps, roleMatch, seniority, yearsRequired: years,
     language: german.language, germanLevel: german.level, descriptionLanguage: german.descriptionLanguage, visa, workMode, track,
-    recommendedResume: recommendResume(country, track, german.descriptionLanguage), flags,
+    flags,
   };
 }
 

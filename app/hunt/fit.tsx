@@ -14,7 +14,6 @@ export function FitCard({ analysis, onUse }: { analysis: JobAnalysis; onUse?: ()
       <div className="fit-text">
         <strong>{role}</strong>
         <span>{[analysis.track, analysis.seniority !== "Unknown" ? analysis.seniority : "", analysis.workMode].filter(Boolean).join(" · ")}</span>
-        <span className="fit-resume"><Icon name="file" size={14} />Send résumé <b>{analysis.recommendedResume}</b>{analysis.descriptionLanguage === "German" ? " · posting is in German" : ""}</span>
       </div>
       {onUse && <button type="button" className="btn sm" onClick={onUse}>Use these</button>}
     </div>

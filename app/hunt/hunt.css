@@ -365,8 +365,6 @@ html[data-theme="dark"] .toast button { background: rgb(0 0 0 / 10%); }
 .fit-top { display: flex; align-items: center; gap: 14px; }
 .fit-text { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .fit-text > span { color: var(--ink-3); font-size: 13px; }
-.fit-resume { display: inline-flex !important; align-items: center; gap: 6px; color: var(--ink-2) !important; }
-.fit-resume b { color: var(--accent-ink); }
 .fit-flags { display: grid; gap: 5px; }
 .fit-flags li { display: flex; align-items: flex-start; gap: 7px; font-size: 13px; color: var(--ink-2); }
 .fit-flags li svg { color: var(--t); margin-top: 3px; }
