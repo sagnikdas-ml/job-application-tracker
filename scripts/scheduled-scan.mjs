@@ -22,6 +22,16 @@ async function radar(body) {
 }
 
 const state = await radar();
+
+// Scheduled runs: scan once a day, on the first trigger after 09:45 Berlin time. A run started by hand always scans.
+if (process.env.TRIGGER === "schedule") {
+  const berlin = (time) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(time).map((part) => [part.type, part.value]));
+  const now = berlin(new Date());
+  const today = `${now.year}-${now.month}-${now.day}`;
+  const last = state.lastScan?.trigger === "scheduled" && state.lastScan.at ? berlin(new Date(state.lastScan.at)) : null;
+  if (Number(now.hour) * 60 + Number(now.minute) < 9 * 60 + 45) { console.log(`Berlin time is ${now.hour}:${now.minute}; the daily scan waits for a trigger after 09:45.`); process.exit(0); }
+  if (last && `${last.year}-${last.month}-${last.day}` === today) { console.log(`Today's scan already ran at ${last.hour}:${last.minute} Berlin time.`); process.exit(0); }
+}
 const started = Date.now();
 const report = await runScan(state, (url, init) => fetchText(url, init, 30_000, 60_000_000), radar, (done, total) => {
   if (done === total || done % 10 === 0) console.log(`scanned ${done}/${total}`);
