@@ -23,5 +23,11 @@
       "database_id": "a22beb1d-1a5b-475d-9c4a-0a41738c263b",
       "migrations_dir": "drizzle"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "0 8 * * *",
+      "0 9 * * *"
+    ]
+  }
 }
