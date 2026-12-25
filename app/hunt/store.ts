@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Application, FollowUp, Interview } from "../../lib/types";
 import { DAY } from "./model";
+import { LEGACY_FORM_DETAILS } from "./form-defaults";
 
 export type Mode = "loading" | "live" | "cached" | "demo";
 export type Notify = (message: string, undo?: () => void | Promise<void>) => void;
@@ -67,16 +68,22 @@ export function useHunt(notify: Notify) {
   useEffect(() => {
     let alive = true;
     const cached = reloadKey ? null : initial;
+    let prefsLoaded = false;
     (async () => {
       try {
         const [jobs, prefs] = await Promise.all([
           api<{ applications: Application[] }>("/api/jobs"),
-          api<{ settings: Record<string, unknown> }>("/api/settings").catch(() => ({ settings: {} })),
+          api<{ settings: Record<string, unknown> }>("/api/settings").then((value) => { prefsLoaded = true; return value; }).catch(() => ({ settings: {} })),
         ]);
         if (!alive) return;
         setApplications(jobs.applications.map(withDefaults));
         setSettings(prefs.settings || {});
         setMode("live");
+        if (prefsLoaded && !Array.isArray((prefs.settings as Record<string, unknown> | undefined)?.formDetails)) {
+          // One-time move of the form answers from the code into the database.
+          const formDetails = LEGACY_FORM_DETAILS;
+          api("/api/settings", { settings: { formDetails } }).then(() => { if (alive) setSettings((current) => ({ ...current, formDetails })); }).catch(() => undefined);
+        }
       } catch {
         if (!alive) return;
         if (cached) { setMode("cached"); notify("Couldn't reach the database — showing your last loaded data"); }
