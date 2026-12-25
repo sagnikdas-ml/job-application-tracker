@@ -13,19 +13,8 @@ type Tab = "answers" | "data" | "preferences";
 type Detail = { label: string; value: string };
 type ImportReport = { applications: { inserted: number; enriched?: number; skipped: number }; followUps: number; interviews: number; dismissedCompanies: number; discoveredCompanies: number; settings: number; boards: number };
 
-const DEFAULT_DETAILS: Detail[] = [
-  { label: "Full name", value: "Sagnik Das" },
-  { label: "Email", value: "" },
-  { label: "Phone", value: "" },
-  { label: "Address", value: "" },
-  { label: "Website", value: "https://sagnikdas.com" },
-  { label: "LinkedIn", value: "https://linkedin.com/in/sagnik-das" },
-  { label: "GitHub", value: "https://github.com/sagnikdas-ml" },
-  { label: "Availability", value: "" },
-  { label: "German", value: "" },
-  { label: "English", value: "" },
-  { label: "Work authorization (Germany)", value: "" },
-];
+/** Labels only: the answers themselves live in the database (settings.formDetails), never in the code. */
+const DEFAULT_DETAILS: Detail[] = ["Full name", "Email", "Phone", "Address", "Website", "LinkedIn", "GitHub", "Availability", "German", "English", "Work authorization (Germany)"].map((label) => ({ label, value: "" }));
 const validDetails = (input: unknown): input is Detail[] => Array.isArray(input) && input.every((item) => item && typeof item.label === "string" && typeof item.value === "string");
 
 function download(name: string, blob: Blob) {
